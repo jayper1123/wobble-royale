@@ -14,8 +14,15 @@ export const SKINS = [
   { id: 'hockey', name: 'Hockey Player' },
   { id: 'coach', name: 'Gym Coach' },
   { id: 'chef', name: 'Chef' },
+  { id: 'rabbi', name: 'Rabbi' },
+  { id: 'principal', name: 'Principal' },
+  { id: 'lifeguard', name: 'Lifeguard' },
+  { id: 'astronaut', name: 'Astronaut' },
+  { id: 'sumo', name: 'Sumo' },
+  { id: 'chicken', name: 'Chicken Suit' },
+  { id: 'goalie', name: 'Goalie' },
 ];
-export const LOCKED_SKINS = ['Rabbi', 'Principal', 'Lifeguard', 'Astronaut', 'Sumo', 'Chicken Suit', 'Snowboarder', 'Goalie'];
+export const LOCKED_SKINS = ['Snowboarder'];
 
 export const BOT_NAMES = ['Gary', 'Brenda', 'Dave', 'Noodle', 'Pat', 'Mo', 'Biscuit', 'Lou', 'Tina', 'Chuck'];
 export const DIFFICULTIES = ['easy', 'normal', 'hard'];

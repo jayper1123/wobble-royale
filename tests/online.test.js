@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { io } from 'socket.io-client';
 import { createApp } from '../server/app.js';
 import { clientAddress } from '../server/guard.js';
+import { SKINS } from '../src/shared/roster.js';
 import { RemoteMatch } from '../src/net/remoteMatch.js';
 import { cleanName, uniqueName, normalizeCode, packInput, unpackInput, decodeSnapshot, encodeSnapshot } from '../src/net/protocol.js';
 import { emptyInput } from '../src/sim/input.js';
@@ -483,5 +484,28 @@ test('bot fill off also allows a full room of four', async () => {
   assert.equal((await all[0].ask('start')).ok, true);
   await until(() => all[0].starts.length);
   assert.deepEqual(all[0].starts[0].players.map((p) => p.bot), [false, false, false, false]);
+  await s.close();
+});
+
+test('the new skins work in the lobby and in a match', async () => {
+  const s = await server();
+  const [host] = await party(s, 'Host');
+  const guest = await s.client();
+  await s.enter(guest, 'join', { name: 'Guest', code: host.code, skin: 'sumo', color: 'blue' });
+  await until(() => host.room.seats[1]?.skin === 'sumo');
+  for (const skin of ['rabbi', 'principal', 'lifeguard', 'astronaut', 'chicken', 'goalie']) {
+    await host.ask('look', { skin, color: 'blue' });
+    await until(() => host.room.seats[0].skin === skin);
+    assert.equal(host.room.seats[0].color, 'blue', 'different skins may share a colour');
+  }
+  // Same skin and colour as someone else: the colour changes.
+  await host.ask('look', { skin: 'sumo', color: 'blue' });
+  await until(() => host.room.seats[0].skin === 'sumo');
+  assert.notEqual(host.room.seats[0].color, 'blue');
+  await host.ask('ready', { ready: true });
+  await host.ask('start');
+  await until(() => guest.starts.length);
+  assert.equal(guest.starts[0].players[1].skin, 'sumo');
+  assert.ok(guest.starts[0].players.filter((p) => p.bot).every((p) => SKINS.some((k) => k.id === p.skin)));
   await s.close();
 });

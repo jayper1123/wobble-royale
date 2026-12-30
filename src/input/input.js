@@ -1,6 +1,7 @@
 // Turns keyboard, mouse and touch into one input frame per sim tick.
 // Presses are latched until a tick has seen them, so quick taps never get lost.
 import { emptyInput } from '../sim/input.js';
+import { applyTouchLayout } from './touchLayout.js';
 
 const KEYS = {
   up: ['KeyW', 'ArrowUp'],
@@ -52,6 +53,9 @@ export class Input {
     window.addEventListener('pointerdown', onGesture);
     this.#bindMouse(canvas);
     this.#bindTouch(touchRoot);
+    const layout = () => applyTouchLayout(touchRoot);
+    layout();
+    window.addEventListener('resize', layout);
   }
 
   reset() {

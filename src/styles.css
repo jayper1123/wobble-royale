@@ -58,8 +58,8 @@ button:focus-visible { outline: 4px solid var(--sky); outline-offset: 2px; }
 
 /* ---- skins */
 .skins .panel { position: absolute; right: 12px; top: 12px; bottom: 12px; width: min(420px, 46vw); }
-.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.card { padding: 12px 8px; border: 3px solid var(--mist); border-radius: 14px; font-family: 'Lilita One', sans-serif; font-weight: 400; font-size: 17px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.card { padding: 10px 6px; line-height: 1.1; border: 3px solid var(--mist); border-radius: 14px; font-family: 'Lilita One', sans-serif; font-weight: 400; font-size: 17px; }
 .card.on { border-color: var(--ink); background: var(--sun); }
 .swatches { display: flex; gap: 10px; }
 .swatches button { width: 38px; height: 38px; border-radius: 50%; background: var(--c); border: 3px solid var(--paper); box-shadow: 0 0 0 2px var(--mist); }
@@ -137,13 +137,12 @@ td i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; mar
 .stick { position: fixed; left: calc(86px + env(safe-area-inset-left, 0px)); top: calc(100% - 100px - var(--safe-b)); width: 118px; height: 118px; margin: -59px; border-radius: 50%; background: rgba(255, 255, 255, 0.35); border: 3px solid rgba(43, 37, 70, 0.6); display: grid; place-items: center; }
 .stick i { width: 56px; height: 56px; border-radius: 50%; background: var(--paper); border: 3px solid var(--ink); }
 .stick:not(.on) { left: calc(86px + env(safe-area-inset-left, 0px)) !important; top: calc(100% - 100px - var(--safe-b)) !important; }
-.pad { position: absolute; right: calc(8px + env(safe-area-inset-right, 0px)); bottom: calc(10px + var(--safe-b)); width: 190px; height: 180px; }
-.touch-btn { position: absolute; width: 70px; height: 70px; border-radius: 50%; border: 3px solid var(--ink); background: rgba(255, 255, 255, 0.88); display: flex; flex-direction: column; align-items: center; justify-content: center; font: 400 12px 'Lilita One', sans-serif; color: var(--ink); pointer-events: auto; touch-action: none; }
+/* Sizes and positions come from input/touchLayout.js, which scales them to the screen. */
+.pad { position: absolute; right: calc(8px + env(safe-area-inset-right, 0px)); bottom: calc(10px + var(--safe-b)); }
+.touch-btn { position: absolute; border-radius: 50%; border: 3px solid var(--ink); background: rgba(255, 255, 255, 0.88); display: flex; flex-direction: column; align-items: center; justify-content: center; font: 400 calc(var(--tb, 80px) * 0.15) 'Lilita One', sans-serif; color: var(--ink); pointer-events: auto; touch-action: none; }
+.touch-btn svg { width: calc(var(--tb, 80px) * 0.32); height: calc(var(--tb, 80px) * 0.32); }
 .touch-btn.on { background: var(--sun); transform: scale(0.93); }
-.touch-btn.punch { right: 0; bottom: 34px; width: 80px; height: 80px; }
-.touch-btn.grab { right: 86px; bottom: 0; width: 80px; height: 80px; background: rgba(255, 194, 46, 0.92); }
-.touch-btn.jump { right: 80px; bottom: 90px; }
-.touch-btn.headbutt { right: 4px; bottom: 122px; width: 60px; height: 60px; }
+.touch-btn.grab { background: rgba(255, 194, 46, 0.92); }
 .has-touch .hint { bottom: calc(10px + var(--safe-b)); font-size: 13px; white-space: normal; text-align: center; width: max-content; max-width: 40vw; }
 
 /* ---- online: room form, lobby, waiting */
@@ -238,7 +237,7 @@ html.zoomed, html.zoomed * { touch-action: auto !important; }
   .lobby .panel { left: 8px; right: 8px; top: 27%; bottom: calc(8px + var(--safe-b)); width: auto; }
   .room-form { place-items: start center; padding-top: 8vh; }
   .has-touch .announce { inset: 24% 0 auto; }
-  .has-touch .hint { top: auto; bottom: calc(210px + var(--safe-b)); white-space: normal; text-align: center; width: max-content; max-width: 90vw; }
+  .has-touch .hint { top: auto; bottom: calc(var(--tb, 80px) * 2.3 + 26px + var(--safe-b)); white-space: normal; text-align: center; width: max-content; max-width: 90vw; }
   .has-touch .scores { top: 70px; flex-direction: row; flex-wrap: wrap; right: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
