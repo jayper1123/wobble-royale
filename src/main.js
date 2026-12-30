@@ -1,6 +1,9 @@
 import './styles.css';
 import { initPhysics } from './sim/sim.js';
 import { Game } from './game.js';
+import { blockZoom } from './input/noZoom.js';
+
+blockZoom();
 
 const boot = document.getElementById('boot');
 const retry = document.getElementById('boot-retry');
