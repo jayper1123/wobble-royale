@@ -1,5 +1,6 @@
 // DOM screens and HUD. Knows nothing about physics or three.js.
-import { ICONS } from './icons.js';
+import { ICONS, FEED_ICONS } from './icons.js';
+import { Feed } from '../shared/feed.js';
 import { SKINS, LOCKED_SKINS, COLORS, DIFFICULTIES, MAPS, lettering } from '../shared/roster.js';
 import { TEAMS, MODES, modeById, lineup, startProblem, teamCounts } from '../shared/teams.js';
 import { ROUND } from '../sim/constants.js';
@@ -37,6 +38,7 @@ export class UI {
     this.screen = null;
     this.hud = null;
     this.overlay = null;
+    this.feed = new Feed();
     this.touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
     for (const b of document.querySelectorAll('.touch-btn')) {
       const a = b.dataset.action;
@@ -412,6 +414,7 @@ export class UI {
       ${volume('sfxVol', 'Sound effects')}
       ${toggle('muted', 'Mute everything')}
       ${toggle('shake', 'Camera shake')}
+      ${toggle('killFeed', 'Kill feed')}
       ${toggle('assist', 'Auto-grab assist')}
       <p class="note">Assist gives a longer grab reach and catches ledges when you slip. Applies from the next round.</p>
       ${seg('quality', 'Quality', ['auto', 'low', 'medium', 'high'])}
@@ -447,6 +450,7 @@ export class UI {
         ${this.#mute()}
         <button class="round" data-act="emotes" aria-label="Emotes">${ICONS.emote}</button>
       </div>
+      <ol class="feed" aria-label="Who went out"></ol>
       <div class="emote-menu" hidden>${EMOTES.map((n, i) => `<button class="chip" data-act="emote" data-value="${i + 1}">${n}</button>`).join('')}</div>
       <div class="announce" aria-live="polite"></div>
       <p class="hint"></p>
@@ -470,6 +474,43 @@ export class UI {
     this.#set(node);
     this.hud = node;
     this.hudCache = {};
+    this.feed.clear();
+  }
+
+  /** A new kill-feed line. Names are coloured for their team or wobbler; yours stands out. */
+  feedAdd(line, players, me) {
+    const box = this.hud?.querySelector('.feed');
+    if (!box) return;
+    const node = el(`<li>${FEED_ICONS[line.kind] ?? FEED_ICONS.fall}</li>`);
+    for (const part of line.parts) {
+      const player = part.text === undefined ? players[part.id] : null;
+      const piece = document.createElement(player ? 'b' : 'span');
+      piece.textContent = player ? player.name : part.text;
+      if (player) {
+        const hex = this.teamOf ? TEAMS[player.team].hex : player.hex;
+        piece.style.setProperty('--c', hex);
+        piece.style.setProperty('--ink-c', lettering(hex));
+        if (part.id === me) piece.className = 'me';
+      }
+      node.append(piece);
+    }
+    this.feed.add({ node }, performance.now() / 1000);
+    // Held upright, the scores wrap across the top in as many rows as they need.
+    const upright = this.touch && matchMedia('(orientation: portrait)').matches;
+    box.style.top = upright ? `${this.hud.querySelector('.scores').getBoundingClientRect().bottom + 6}px` : '';
+    box.append(node);
+    this.feedTick();
+  }
+
+  /** Fade and clear old lines. Called every frame. */
+  feedTick() {
+    const box = this.hud?.querySelector('.feed');
+    if (!box) return;
+    if (!this.settings.killFeed) this.feed.clear();
+    const lines = this.feed.update(performance.now() / 1000);
+    for (const l of lines) l.node.classList.toggle('going', l.going);
+    if (box.childElementCount === lines.length) return;
+    for (const node of [...box.children]) if (!lines.some((l) => l.node === node)) node.remove();
   }
 
   #put(key, value, apply) {

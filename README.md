@@ -135,6 +135,13 @@ Everything is synthesised in the browser, so there are no audio files to downloa
 - Settings has Music and Sound effects sliders and a mute switch, all remembered.
 - Sound starts on the first tap or key, as browsers require. An iPhone in silent mode stays silent.
 
+## Kill feed
+
+Top right, four lines at most, each gone after four seconds. It can be switched off in Settings.
+
+- Online, lines come from server events, and the server picks the wording, so a room reads the same feed. Solo uses the local match.
+- Lines and the rules for picking them are in `src/shared/feed.js`. Write them in the past tense with no "'s" after a name, so they still read right for "You".
+
 ## Moving Train
 
 - Three cars with gaps between them; the middle one is an open cargo wagon with a

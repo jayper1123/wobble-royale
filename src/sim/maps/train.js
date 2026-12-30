@@ -111,6 +111,8 @@ function sweep(sim) {
     f.punch = f.butt = f.emote = null;
     f.daze += 2.5;
     f.sinceHit = 0;
+    f.hazard = 'tunnel';
+    f.hazardTick = sim.tick;
     sim.emit('swept', { id: f.id, x: p.x, y: p.y + 0.5, z: p.z });
     if (f.daze >= C.DAZE.ko) knockOut(sim, f);
     else {

@@ -128,6 +128,8 @@ function cannonball(sim) {
     if (Math.abs(p.x - cannon.x) > P.CANNON.r + C.BODY.radius || Math.abs(p.z - z) > 0.7 || Math.abs(p.y - P.CANNON.y) > 1.15) continue;
     cannon.hit.add(f.id);
     launch(sim, f, sim.rng.range(-2, 2), 6, 11, 3);
+    f.hazard = 'cannon';
+    f.hazardTick = sim.tick;
     sim.emit('blasted', { id: f.id, x: p.x, y: p.y + 0.4, z: p.z });
   }
   for (const pr of sim.props) {

@@ -131,6 +131,9 @@ export class Sim {
       koLeft: 0,
       stunLeft: 0,
       lastHitBy: null,
+      lastHow: null, // 'punch' | 'bonk' | 'grab' | 'throw' | 'prop', for the kill feed
+      hazard: null, // the last thing without an owner that hit us, and when
+      hazardTick: 0,
       lastHitTick: -9999,
       thrownBy: null, // whoever last threw us, until we are safely back on our feet
       safeFor: 0,
@@ -218,7 +221,11 @@ export class Sim {
         if (by !== null && by !== t.id && !this.friends(by, t.id)) {
           t.lastHitBy = by;
           t.lastHitTick = this.tick;
+          t.lastHow = m.def ? 'prop' : 'throw';
           this.fighters[by].stats.throws++;
+        } else if (by === null || by === t.id) {
+          t.hazard = 'prop';
+          t.hazardTick = this.tick;
         }
         if (t.daze >= C.DAZE.ko) knockOut(this, t);
         else if (t.state !== 'ko') {
@@ -258,7 +265,13 @@ export class Sim {
     // Thrown out by your own side: that hands the other team the round.
     const teamThrow = f.thrownBy !== null && this.friends(f.thrownBy, f.id);
     if (cause === 'cement') this.emit('splash', { x: p.x, y: A.MIXER.rim, z: p.z });
-    this.emit('out', { id: f.id, cause, by, teamkill, teamThrow, x: p.x, y: p.y, z: p.z });
+    // A hazard counts if it is recent, and nobody has had a go at them since.
+    const hazard = f.hazard !== null && this.tick - f.hazardTick < 5 / C.DT && (by === null || f.hazardTick >= f.lastHitTick) ? f.hazard : null;
+    // The server picks the kill-feed line, so every screen reads the same one.
+    const n = (Math.imul(this.seed ^ (this.tick * 31 + f.id), 2654435761) >>> 8) % 997;
+    const how = by === null ? null : f.lastHow;
+    const mate = teamThrow ? f.thrownBy : null;
+    this.emit('out', { id: f.id, cause, by, how, hazard, mate, teamkill, teamThrow, n, x: p.x, y: p.y, z: p.z });
   }
 
   /** Compact state hash, used by the determinism test (and later by netcode desync checks). */

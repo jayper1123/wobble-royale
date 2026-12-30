@@ -16,12 +16,13 @@ import { Effects } from './render/effects.js';
 import { SKINS, COLORS, SKIN_TONES } from './render/skins.js';
 import { BOT_NAMES, isPlayableMap, botOutfit, brightness, lettering } from './shared/roster.js';
 import { TEAMS, isMode } from './shared/teams.js';
+import { feedLine } from './shared/feed.js';
 import { AudioEngine } from './audio/audio.js';
 import { cuesFor, MotionCues } from './audio/cues.js';
 import { Input } from './input/input.js';
 import { UI } from './ui/ui.js';
 
-const DEFAULTS = { shake: true, sfxVol: 80, musicVol: 65, muted: false, assist: true, quality: 'auto', difficulty: 'normal', botFill: true, skin: 'construction', color: 'red', name: '', map: 'rooftop', mode: 'ffa' };
+const DEFAULTS = { shake: true, killFeed: true, sfxVol: 80, musicVol: 65, muted: false, assist: true, quality: 'auto', difficulty: 'normal', botFill: true, skin: 'construction', color: 'red', name: '', map: 'rooftop', mode: 'ffa' };
 const SEA_SPRAY = ['#ffffff', '#bfe6ff', '#5fb8e8'];
 const OUT_WORDS = { fall: 'BYE BYE!', cement: 'SPLOOSH!', shaft: 'GOING DOWN!', crane: 'CRANE FAIL!', tracks: 'NEXT STOP: BYE!', sharks: 'SPLOOSH!' };
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -690,7 +691,9 @@ export class Game {
         case 'escape': fx.word('NOPE!', e, { color: '#9bffb0', scale: 0.8 }); fx.poof(e, 6); break;
         case 'net': fx.word('BOING!', e, { color: '#ffb057' }); fx.poof(e, 10); shake(0.2); break;
         case 'splash': fx.splash(e, e.small, m.sim.map.id === 'pirate' ? SEA_SPRAY : undefined); shake(e.small ? 0.05 : 0.35); break;
+        case 'takeover': if (live) this.#feed(e); break;
         case 'out': {
+          if (live) this.#feed(e);
           const at = { x: e.x, y: Math.max(e.y, 0.2), z: e.z };
           if (e.cause === 'sharks') {
             // Right where they hit the water, not up at deck height.
@@ -762,6 +765,14 @@ export class Game {
           break;
       }
     }
+  }
+
+  /** A line in the corner about who just went, and how. */
+  #feed(event) {
+    if (!this.settings.killFeed) return;
+    const { players, sim } = this.match;
+    const line = feedLine(event, { players, map: sim.map.id });
+    if (line) this.ui.feedAdd(line, players, this.me);
   }
 
   // ---------------------------------------------------------------- loop
@@ -846,6 +857,7 @@ export class Game {
   }
 
   #draw(dt, realDt, render = true) {
+    this.ui.feedTick();
     const sim = this.match.sim;
     const match = this.match;
     const alpha = Math.min(1, this.acc / DT);

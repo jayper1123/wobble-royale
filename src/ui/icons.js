@@ -21,3 +21,20 @@ export const ICONS = {
   map_pirate: svg('<path d="M3 15h18l-3 6H7zM12 15V3M12 4c4 1 6 4 6 8h-6M12 6c-3 1-5 3-5 6h5"/>'),
   trophy: svg('<path d="M7 4h10v5a5 5 0 0 1-10 0zM12 14v4M8 21h8M10 18h4"/>'),
 };
+
+// Kill feed: one small picture per way of going out.
+export const FEED_ICONS = {
+  punch: ICONS.punch,
+  throw: ICONS.throw,
+  bonk: svg('<circle cx="8" cy="14" r="6"/><path d="M15 9l5-5M17 14h5M14 5l1-3"/><path d="M6 13h.01M10 13h.01"/>'),
+  prop: svg('<path d="M4 8h13v12H4zM4 8l13 12M20 4l-2 2M22 9h-2M15 2v2"/>'),
+  cement: svg('<path d="M5 8h14l-2 12H7zM4 8h16"/><path d="M8 13c2-2 3 2 5 0s2 0 3 0"/>'),
+  shaft: svg('<path d="M5 3v18M19 3v18M12 5v12M8 13l4 4 4-4"/>'),
+  gap: svg('<path d="M2 7h7v8H2zM15 7h7v8h-7zM5 19h.01M19 19h.01M12 10v10M10 18l2 2 2-2"/>'),
+  tunnel: svg('<path d="M3 21V12a9 9 0 0 1 18 0v9M8 21v-7a4 4 0 0 1 8 0v7"/>'),
+  shark: svg('<path d="M4 17c3-1 5-4 6-12 4 2 7 6 8 12"/><path d="M2 21c2-2 3-2 5 0s3 2 5 0 3-2 5 0 3 2 5 0"/>'),
+  cannon: svg('<circle cx="14" cy="12" r="7"/><path d="M2 8h4M1 12h4M2 16h4"/>'),
+  teamkill: svg('<path d="M12 21C5 16 3 12 3 8.500a4.500 4.500 0 0 1 9-1 4.500 4.500 0 0 1 9 1c0 3.500-2 7.500-9 12.500z"/><path d="M12 7l-2 5 4 2-2 4"/>'),
+  takeover: svg('<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M10 4h4M9 13h.01M15 13h.01M9 17h6"/>'),
+  fall: svg('<path d="M12 3v13M7 11l5 5 5-5M4 21h16"/>'),
+};

@@ -122,6 +122,7 @@ function applyHit(sim, a, t, dx, dz, spec, butt) {
     t.thrownBy = null;
     t.lastHitBy = a.id;
     t.lastHitTick = sim.tick;
+    t.lastHow = butt ? 'bonk' : 'punch';
   }
   t.sinceHit = 0;
   a.stats.hits++;
@@ -350,6 +351,7 @@ function startHold(sim, f, target) {
     if (!sim.friends(f.id, o.id)) {
       o.lastHitBy = f.id;
       o.lastHitTick = sim.tick;
+      o.lastHow = 'grab';
     }
   }
   o.flying = null;
@@ -393,6 +395,7 @@ function throwHeld(sim, f, input) {
   if (isFighter) {
     o.lastHitBy = f.id;
     o.lastHitTick = sim.tick;
+    o.lastHow = 'throw';
     o.thrownBy = f.id;
     o.safeFor = 0;
     f.stats.throws++;

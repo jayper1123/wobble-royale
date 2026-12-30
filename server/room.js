@@ -281,6 +281,7 @@ export class Room {
     }
     if (g.match.players[slot].bot === bot) return;
     g.match.setBot(slot, bot, this.difficulty);
+    if (bot) g.events.push([g.tick, { type: 'takeover', id: slot }]); // for everyone's kill feed
     Object.assign(g.slots[slot], { queue: [], input: emptyInput(), ack: 0, silent: 0, view: null });
     g.match.sim.fighters[slot].viewLag = 0;
   }
