@@ -7,7 +7,7 @@ import { emptyInput } from '../src/sim/input.js';
 import * as C from '../src/sim/constants.js';
 import { encodeSnapshot, decodeSnapshot } from '../src/net/protocol.js';
 import { lineup, startProblem, balanceTeams, teamCounts } from '../src/shared/teams.js';
-import { MAPS, freeOutfit, botOutfit, COLORS } from '../src/shared/roster.js';
+import { MAPS, SKINS, COLORS, freeOutfit, botOutfit, brightness, lettering } from '../src/shared/roster.js';
 import { until, server, party } from './helpers.js';
 
 await initPhysics();
@@ -64,8 +64,35 @@ test('outfits stay unique with eight players, even when everyone wants the same 
     const bots = [];
     for (let n = 0; n < 8; n++) bots.push(botOutfit(bots));
     assert.equal(new Set(bots.map((w) => `${w.skin}.${w.color}`)).size, 8);
-    assert.equal(new Set(bots.map((w) => w.color)).size, Math.min(8, COLORS.length));
+    assert.equal(new Set(bots.map((w) => w.color)).size, 8, 'eight colours, one each');
   }
+});
+
+test('white and black are colours for every skin', () => {
+  assert.equal(COLORS.length, 8);
+  for (const color of ['white', 'black']) {
+    for (const skin of SKINS) assert.deepEqual(freeOutfit([], skin.id, color), { skin: skin.id, color });
+  }
+  const hex = (id) => COLORS.find((c) => c.id === id).hex;
+  assert.ok(brightness(hex('white')) > 0.8 && brightness(hex('black')) < 0.3);
+  assert.ok(brightness(lettering(hex('black'))) > 0.6, 'black players get readable lettering');
+});
+
+test('white and black work in the lobby and in a match, for people and bots', async () => {
+  const s = await server();
+  const [host, guest] = await party(s, 'Host', 'Guest');
+  for (const color of ['white', 'black']) {
+    for (const skin of SKINS) {
+      await host.ask('look', { skin: skin.id, color });
+      await until(() => guest.room.seats[0].skin === skin.id && guest.room.seats[0].color === color);
+    }
+  }
+  await guest.ask('look', { skin: 'chef', color: 'white' });
+  await until(() => host.room.seats[1].color === 'white');
+  const players = await begin([host, guest]);
+  assert.deepEqual(players.slice(0, 2).map((p) => [p.color, p.hex]), [['black', '#34323f'], ['white', '#eef0f7']]);
+  assert.equal(new Set(players.map((p) => p.color)).size, 8, 'bots wear the colours nobody picked');
+  await s.close();
 });
 
 // ---------------------------------------------------------------- maps

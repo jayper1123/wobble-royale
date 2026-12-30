@@ -6,7 +6,17 @@ export const COLORS = [
   { id: 'purple', hex: '#9a5cff' },
   { id: 'orange', hex: '#ff8a1f' },
   { id: 'pink', hex: '#ff6fb5' },
+  { id: 'white', hex: '#eef0f7' },
+  { id: 'black', hex: '#34323f' },
 ];
+
+/** How bright a colour looks, 0 to 1. */
+export const brightness = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+};
+/** A player's colour for big lettering with a dark edge: black clothes get pale letters. */
+export const lettering = (hex) => (brightness(hex) < 0.3 ? '#cfcbe6' : hex);
 export const SKIN_TONES = ['#ffd2a8', '#f2b183', '#c98559', '#8d5a3b'];
 
 export const SKINS = [

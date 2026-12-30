@@ -14,7 +14,7 @@ import { LevelProbe } from './render/probe.js';
 import { FighterView } from './render/fighterView.js';
 import { Effects } from './render/effects.js';
 import { SKINS, COLORS, SKIN_TONES } from './render/skins.js';
-import { BOT_NAMES, isPlayableMap, botOutfit } from './shared/roster.js';
+import { BOT_NAMES, isPlayableMap, botOutfit, brightness, lettering } from './shared/roster.js';
 import { TEAMS, isMode } from './shared/teams.js';
 import { AudioEngine } from './audio/audio.js';
 import { Input } from './input/input.js';
@@ -498,12 +498,23 @@ export class Game {
       this.stage.scene.add(v.group);
       return v;
     });
-    for (const r of this.rings) r.removeFromParent();
+    for (const r of this.rings) {
+      r.removeFromParent();
+      for (const m of [r, ...r.children]) m.geometry.dispose(), m.material.dispose();
+    }
     this.rings = players.map((p, i) => {
-      const r = new THREE.Mesh(
-        new THREE.RingGeometry(i === this.me ? 0.46 : 0.38, i === this.me ? 0.66 : 0.48, 32).rotateX(-Math.PI / 2),
-        new THREE.MeshBasicMaterial({ color: this.#flag(p), transparent: true, opacity: 0.9, depthWrite: false }),
-      );
+      const ring = (inner, outer, color, order) => {
+        const m = new THREE.Mesh(
+          new THREE.RingGeometry(inner, outer, 32).rotateX(-Math.PI / 2),
+          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false }),
+        );
+        m.renderOrder = order;
+        return m;
+      };
+      const [inner, outer] = i === this.me ? [0.46, 0.66] : [0.38, 0.48];
+      const r = ring(inner, outer, this.#flag(p), 2);
+      // An edge in the opposite shade, so black and white rings show on every floor.
+      r.add(ring(inner - 0.05, outer + 0.05, brightness(this.#flag(p)) < 0.3 ? '#ffffff' : '#241c3a', 1));
       this.stage.scene.add(r);
       return r;
     });
@@ -701,7 +712,7 @@ export class Game {
             let who = e.winner === this.me ? 'You take' : `${p.name} takes`;
             if (m.teams) who = p.team === m.players[this.me].team ? 'Your team takes' : `${TEAMS[p.team].name} takes`;
             const lead = { time: 'Time! ', teamkill: 'Own goal! ' }[e.reason] ?? '';
-            this.ui.announce(`${lead}${who} the round!`, { color: this.#flag(p), long: true });
+            this.ui.announce(`${lead}${who} the round!`, { color: lettering(this.#flag(p)), long: true });
             sound('fanfare');
           }
           break;

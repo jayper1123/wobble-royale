@@ -78,6 +78,7 @@ the service until the next month.
 - The host picks the map in the lobby. Everyone sees the choice at once, it stays
   after a match, and the host's browser remembers it. Solo play picks it on the
   wobbler screen.
+- Eight outfit colours, white and black included; every skin comes in all of them.
 - A room holds 8. The host picks **Free-for-all**, **2v2**, **3v3**, **4v4** or
   **Custom Teams**; that choice, the map and bot fill are remembered in their
   browser.

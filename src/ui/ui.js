@@ -1,6 +1,6 @@
 // DOM screens and HUD. Knows nothing about physics or three.js.
 import { ICONS } from './icons.js';
-import { SKINS, LOCKED_SKINS, COLORS, DIFFICULTIES, MAPS } from '../shared/roster.js';
+import { SKINS, LOCKED_SKINS, COLORS, DIFFICULTIES, MAPS, lettering } from '../shared/roster.js';
 import { TEAMS, MODES, modeById, lineup, startProblem, teamCounts } from '../shared/teams.js';
 import { ROUND } from '../sim/constants.js';
 
@@ -520,7 +520,7 @@ export class UI {
     const title = side ? (mine ? 'Your team wins!' : `${side.name} team wins!`) : champion.you ? 'You win!' : `${esc(champion.name)} wins!`;
     this.#set(
       el(`<section class="win">
-        <h2 style="color:${side?.hex ?? champion.hex}">${title}</h2>
+        <h2 style="color:${side?.hex ?? lettering(champion.hex)}">${title}</h2>
         <div class="panel">
           <p class="first-to">${FIRST_TO} round wins</p>
           ${this.#table(rows)}
