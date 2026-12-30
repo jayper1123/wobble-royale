@@ -126,6 +126,15 @@ the service until the next month.
 - Dizzy (knocked-out) wobblers are lifted overhead and fly much further than awake ones.
 - The safety net off the left edge of the rooftop saves one faller per round, then breaks.
 
+## Sound
+
+Everything is synthesised in the browser, so there are no audio files to download.
+
+- Each map has a background: city hum, horns and the crane on the rooftop; wind and rail joints on the train; waves, timbers and gulls on the ship.
+- Which moment makes which sound is one table, `src/audio/cues.js`. Big moments (knockouts, eliminations, cannon, tunnel, round win) come from server events, so a room hears them together. Your own punch and jump sound on the key press.
+- Settings has Music and Sound effects sliders and a mute switch, all remembered.
+- Sound starts on the first tap or key, as browsers require. An iPhone in silent mode stays silent.
+
 ## Moving Train
 
 - Three cars with gaps between them; the middle one is an open cargo wagon with a

@@ -95,7 +95,7 @@ class Predictor {
     const f = movementOnly(input);
     f.mx *= this.carry;
     f.mz *= this.carry;
-    this.sim.step([f]);
+    return this.sim.step([f]);
   }
 
   get fighter() {
@@ -148,6 +148,8 @@ export class RemoteMatch {
     this.error = { x: 0, y: 0, z: 0 };
     this.shownMe = null;
     this.localPunch = null;
+    this.heard = {}; // own actions already sounded, by the input that made them
+    this.local = [];
     this.prevButtons = emptyInput();
 
     this.push(start.snap, []);
@@ -223,10 +225,19 @@ export class RemoteMatch {
       this.send([seq - this.outbox.length + 1, Math.round(this.renderTick), ...this.outbox]);
       this.outbox = [];
     }
-    if (this.predicting) this.predictor.step(input);
+    this.local = [];
+    if (this.predicting) {
+      // Our own jump is heard at once, not when the server's word of it comes back.
+      for (const e of this.predictor.step(input)) if (e.type === 'jump') this.#own('jump');
+    }
     const events = this.#playback();
     this.#predictPose(input);
-    return events;
+    return events.concat(this.local);
+  }
+
+  #own(type) {
+    this.heard[type] = this.seq;
+    this.local.push({ type, id: this.me });
   }
 
   #playback() {
@@ -258,7 +269,8 @@ export class RemoteMatch {
     while (this.events.length && this.events[0].tick <= this.renderTick) {
       const { tick, event } = this.events.shift();
       // Sounds and effects from long ago (the tab was hidden) are not replayed.
-      if (this.renderTick - tick < 60 && event.type !== 'newRound') out.push(event);
+      const echo = event.id === this.me && this.seq - (this.heard[event.type] ?? -999) < 45;
+      if (this.renderTick - tick < 60 && event.type !== 'newRound' && !echo) out.push(event);
     }
     if (i > 0) this.snaps.splice(0, i);
     return out;
@@ -281,7 +293,7 @@ export class RemoteMatch {
       lerpQuat(f.body.q, x.q, y.q, t);
       const turn = Math.atan2(Math.sin(y.yaw - x.yaw), Math.cos(y.yaw - x.yaw));
       f.yaw = x.yaw + turn * t;
-      for (const k of ['state', 'stamina', 'grounded', 'assist', 'heldBy', 'holding', 'punch', 'butt', 'emote', 'hang', 'climb', 'mount']) f[k] = x[k];
+      for (const k of ['state', 'stamina', 'grounded', 'slipping', 'assist', 'heldBy', 'holding', 'punch', 'butt', 'emote', 'hang', 'climb', 'mount']) f[k] = x[k];
     });
     sim.props.forEach((p, i) => {
       const x = a.props[i];
@@ -343,7 +355,10 @@ export class RemoteMatch {
   #predictSwing(input, me, newest) {
     if (!newest.holding) {
       for (const [hand, key] of [[0, 'punchL'], [1, 'punchR']]) {
-        if (input[key] && !this.prevButtons[key] && (!this.localPunch || this.localPunch.t > 0.12)) this.localPunch = { hand, t: 0 };
+        if (input[key] && !this.prevButtons[key] && (!this.localPunch || this.localPunch.t > 0.12)) {
+          this.localPunch = { hand, t: 0 };
+          this.#own('swing');
+        }
       }
     }
     if (this.localPunch) {

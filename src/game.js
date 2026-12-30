@@ -17,10 +17,11 @@ import { SKINS, COLORS, SKIN_TONES } from './render/skins.js';
 import { BOT_NAMES, isPlayableMap, botOutfit, brightness, lettering } from './shared/roster.js';
 import { TEAMS, isMode } from './shared/teams.js';
 import { AudioEngine } from './audio/audio.js';
+import { cuesFor, MotionCues } from './audio/cues.js';
 import { Input } from './input/input.js';
 import { UI } from './ui/ui.js';
 
-const DEFAULTS = { shake: true, sound: true, music: true, muted: false, assist: true, quality: 'auto', difficulty: 'normal', botFill: true, skin: 'construction', color: 'red', name: '', map: 'rooftop', mode: 'ffa' };
+const DEFAULTS = { shake: true, sfxVol: 80, musicVol: 65, muted: false, assist: true, quality: 'auto', difficulty: 'normal', botFill: true, skin: 'construction', color: 'red', name: '', map: 'rooftop', mode: 'ffa' };
 const SEA_SPRAY = ['#ffffff', '#bfe6ff', '#5fb8e8'];
 const OUT_WORDS = { fall: 'BYE BYE!', cement: 'SPLOOSH!', shaft: 'GOING DOWN!', crane: 'CRANE FAIL!', tracks: 'NEXT STOP: BYE!', sharks: 'SPLOOSH!' };
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -28,7 +29,11 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 function loadSettings() {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('wobble-royale') ?? '{}') };
+    const saved = JSON.parse(localStorage.getItem('wobble-royale') ?? '{}');
+    // Before there were sliders these were on/off switches.
+    if (saved.sound === false) saved.sfxVol ??= 0;
+    if (saved.music === false) saved.musicVol ??= 0;
+    return { ...DEFAULTS, ...saved };
   } catch {
     return { ...DEFAULTS };
   }
@@ -43,6 +48,7 @@ export class Game {
     this.#useArena('rooftop');
     this.effects = new Effects(this.stage.scene);
     this.audio = new AudioEngine(this.settings);
+    this.motion = new MotionCues();
     this.ui = new UI(document.getElementById('ui'), this.settings, this.#actions());
     this.input = new Input(canvas, document.getElementById('touch'), {
       onPause: () => this.#togglePause(),
@@ -77,6 +83,7 @@ export class Game {
     this.#applyQuality();
     window.addEventListener('resize', () => this.stage.resize());
     document.addEventListener('visibilitychange', () => {
+      this.audio.background(document.hidden);
       // Online matches can't pause; the server goes neutral when our inputs stop.
       if (document.hidden && this.mode === 'match' && !this.online) this.#togglePause();
     });
@@ -112,6 +119,7 @@ export class Game {
     this.arena = buildArena(this.stage.scene, id);
     this.probe = new LevelProbe(this.arena.walkables, this.arena.occluders);
     this.stage.map = this.arena.camera;
+    if (this.audio) this.#ambience();
   }
 
   get #chosenMap() {
@@ -237,6 +245,12 @@ export class Game {
     for (const r of this.rings) r.visible = false;
     for (const t of this.tags) t.hidden = true;
     this.grabMarker.visible = false;
+    this.#ambience();
+  }
+
+  /** The map's background noise: full in a match, hushed behind menus. */
+  #ambience() {
+    this.audio.ambience(this.arena.id, this.mode === 'match' || this.mode === 'paused' ? 1 : 0.3);
   }
 
   #isShowcase(mode = this.mode) {
@@ -565,7 +579,7 @@ export class Game {
     }
     this.prev = this.#snapshot();
     this.cur = this.#snapshot();
-    this.screamed = new Set();
+    this.motion.reset();
     this.views.forEach((v) => v.reset());
     this.effects.clear();
     this.#spawnEffects();
@@ -637,66 +651,54 @@ export class Game {
     const a = this.audio;
     const m = this.match;
     const live = !this.demo;
-    const sound = (n, o) => live && a.play(n, o);
     const shake = (n) => live && this.stage.addShake(n);
     for (const e of events) {
       this.arena.event?.(e);
       // Behind the skin picker and win screen the fight stays quiet.
       if (this.#isShowcase() && e.type !== 'newRound' && e.type !== 'matchEnd') continue;
+      // Sounds come from one table (audio/cues.js); the rest of this is pictures and words.
+      if (live) for (const { name, opts } of cuesFor(e, { me: this.me })) a.play(name, opts);
       switch (e.type) {
-        case 'swing': sound('swing'); break;
         case 'punch':
           fx.hit(e, false);
-          sound('punch');
           shake(0.1);
           if (Math.random() < 0.35) fx.word(pick(['POW!', 'BAP!', 'WHAP!']), e, { scale: 0.7 });
           break;
         case 'headbutt':
           fx.hit(e, true);
           fx.word('BONK!', e);
-          sound('headbutt');
           shake(0.35);
           break;
         case 'thunk':
           fx.hit(e, true);
           fx.word(pick(['CLONK!', 'THWACK!']), e, { scale: 0.8 });
-          sound('thunk');
           shake(0.22);
           break;
-        case 'tap': fx.hit(e, false); sound('tap'); break;
-        case 'grab': sound('grab'); break;
+        case 'tap': fx.hit(e, false); break;
         case 'throw':
-          sound('throw', e);
           if (e.target !== null) {
             fx.word(e.charge > 0.8 ? 'YEEEET!' : 'YEET!', e, { color: '#8fe8ff' });
             shake(0.12);
           }
           break;
-        case 'jump': sound('jump'); break;
-        case 'land': fx.burst('puff', e, { n: 6, speed: 2, size: 0.13, life: 0.35, up: 0.2 }); sound('land'); break;
-        case 'ledge': sound('ledge'); break;
+        case 'land': fx.burst('puff', e, { n: 6, speed: 2, size: 0.13, life: 0.35, up: 0.2 }); break;
         case 'ko':
           fx.word('DIZZY!', e, { color: '#ff9bd2' });
           fx.hit(e, true);
-          sound('ko');
           shake(0.25);
           break;
-        case 'wake': sound('wake'); break;
-        case 'escape': fx.word('NOPE!', e, { color: '#9bffb0', scale: 0.8 }); fx.poof(e, 6); sound('wake'); break;
-        case 'emote': sound('emote', e); break;
-        case 'net': fx.word('BOING!', e, { color: '#ffb057' }); fx.poof(e, 10); sound('net'); shake(0.2); break;
-        case 'splash': fx.splash(e, e.small, m.sim.map.id === 'pirate' ? SEA_SPRAY : undefined); sound('splash'); shake(e.small ? 0.05 : 0.35); break;
+        case 'escape': fx.word('NOPE!', e, { color: '#9bffb0', scale: 0.8 }); fx.poof(e, 6); break;
+        case 'net': fx.word('BOING!', e, { color: '#ffb057' }); fx.poof(e, 10); shake(0.2); break;
+        case 'splash': fx.splash(e, e.small, m.sim.map.id === 'pirate' ? SEA_SPRAY : undefined); shake(e.small ? 0.05 : 0.35); break;
         case 'out': {
           const at = { x: e.x, y: Math.max(e.y, 0.2), z: e.z };
           if (e.cause === 'sharks') {
             // Right where they hit the water, not up at deck height.
             fx.splash(e, false, SEA_SPRAY);
-            sound('splash');
           }
           fx.poof(at, 18);
           fx.burst('star', at, { n: 10, speed: 5, size: 0.3, life: 0.8, colors: ['#ffe14d', '#ffffff'] });
           fx.word(OUT_WORDS[e.cause], at, { color: e.cause === 'cement' ? '#d7d7e6' : '#ffe14d', scale: 1.15 });
-          if (e.cause !== 'cement') sound('thunk');
           shake(0.3);
           // Slow motion on the knockout that decides the round: the clip moment.
           // (Not online: the server sets the pace.)
@@ -704,8 +706,8 @@ export class Game {
           if (live && e.id === this.me) this.ui.announce(e.teamThrow ? 'Thrown out by your own side!' : "You're out!", { color: '#ff8b8b', long: !!e.teamThrow });
           break;
         }
-        case 'count': if (live) { this.ui.announce(String(e.n)); sound('count'); } break;
-        case 'go': if (live) { this.ui.announce('WOBBLE!'); sound('go'); } break;
+        case 'count': if (live) this.ui.announce(String(e.n)); break;
+        case 'go': if (live) this.ui.announce('WOBBLE!'); break;
         case 'roundEnd':
           if (live) {
             const p = m.players[e.winner];
@@ -713,61 +715,44 @@ export class Game {
             if (m.teams) who = p.team === m.players[this.me].team ? 'Your team takes' : `${TEAMS[p.team].name} takes`;
             const lead = { time: 'Time! ', teamkill: 'Own goal! ' }[e.reason] ?? '';
             this.ui.announce(`${lead}${who} the round!`, { color: lettering(this.#flag(p)), long: true });
-            sound('fanfare');
           }
           break;
         case 'tunnel':
-          if (!live) break;
-          if (e.stage === 'warn') {
-            this.ui.announce('TUNNEL!', { color: '#ff6b6b', long: true });
-            sound('bell');
-          } else sound('whoosh');
+          if (live && e.stage === 'warn') this.ui.announce('TUNNEL!', { color: '#ff6b6b', long: true });
           break;
-        case 'turn': sound('rumble'); break;
         case 'bridge':
           if (live && e.stage === 'warn') this.ui.announce('BRIDGE! Rails down', { color: '#8fe8ff', long: true });
-          if (e.stage !== 'end') sound('clank');
           break;
         case 'swept':
           fx.word(pick(['SWOOSH!', 'CLANG!', 'DUCK!']), e, { color: '#ffd1d1' });
           fx.hit(e, true);
-          sound('headbutt');
           shake(0.4);
           break;
-        case 'duck': sound('ledge'); break;
         case 'surge':
           if (live) this.ui.announce('HOLD ON!', { color: '#ffe14d', long: true });
-          sound('creak');
           break;
         case 'gust':
-          if (e.stage === 'warn') {
-            if (live) this.ui.announce(e.dir > 0 ? 'GUST! \u25b6' : '\u25c0 GUST!', { color: '#ffffff', long: true });
-            sound('gust');
-          }
+          if (live && e.stage === 'warn') this.ui.announce(e.dir > 0 ? 'GUST! \u25b6' : '\u25c0 GUST!', { color: '#ffffff', long: true });
           break;
         case 'wave':
           if (e.stage === 'warn') {
             if (live) this.ui.announce('BIG WAVE!', { color: '#8fe8ff', long: true });
           } else {
             fx.splash(e, false, SEA_SPRAY);
-            sound('wave');
             shake(0.3);
           }
           break;
         case 'cannon':
           if (e.stage === 'warn') {
             if (live) this.ui.announce('CANNON!', { color: '#ff6b6b', long: true });
-            sound('fuse');
           } else {
             fx.poof(e, 14);
-            sound('cannon');
             shake(0.3);
           }
           break;
         case 'blasted':
           fx.word('KABOOM!', e, { color: '#ffb057', scale: 1.1 });
           fx.hit(e, true);
-          sound('headbutt');
           shake(0.45);
           break;
         case 'newRound': this.#newSim(); break;
@@ -791,12 +776,24 @@ export class Game {
       events = match.step(human ? [human] : []);
     }
     this.input.consume();
+    this.#motionSounds();
     const changed = events.some((e) => e.type === 'newRound' || e.type === 'matchEnd');
     if (!changed) {
       [this.prev, this.cur] = [this.cur, this.prev];
       this.#snapshot(this.cur);
     }
     this.#handle(events);
+  }
+
+  /** Footsteps, rungs, slips and screams: heard from how the wobblers move. */
+  #motionSounds() {
+    if (this.demo || this.#isShowcase()) return;
+    const sim = this.match.sim;
+    const fighters = sim.fighters.map((f) => {
+      const p = f.body.translation();
+      return { state: f.state, x: p.x, y: p.y, z: p.z, grounded: f.grounded, slipping: f.slipping ?? f.slipUntil > sim.time };
+    });
+    for (const { name, opts } of this.motion.update(fighters, DT, this.me)) this.audio.play(name, { ...opts, map: sim.map.id });
   }
 
   /** Test hook (used with ?debug): stop the real-time loop and advance exact ticks. */
@@ -934,10 +931,6 @@ export class Game {
         win: match.phase === 'roundEnd' && match.side(match.winner) === match.side(i),
       });
       if (f.state === 'ko') this.effects.dizzy(view.head.position, this.time + i);
-      if (pos.y < -1.4 && !this.screamed.has(i)) {
-        this.screamed.add(i);
-        if (!this.demo) this.audio.play('scream');
-      } else if (pos.y > 0) this.screamed.delete(i);
 
       const ground = this.probe.groundBelow(pos);
       if (ground !== null && !menu) {

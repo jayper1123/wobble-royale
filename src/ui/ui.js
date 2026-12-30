@@ -57,11 +57,23 @@ export class UI {
       this.a.submit(e.target.dataset.mode, data);
     });
     root.addEventListener('input', (e) => {
+      const slider = e.target.dataset.volume;
+      if (slider) {
+        this.a.set(slider, Number(e.target.value));
+        e.target.nextElementSibling.textContent = e.target.value;
+        return;
+      }
       if (e.target.name !== 'code') return;
       const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
       if (digits !== e.target.value) e.target.value = digits;
       // The iPhone number pad has no Go key and hides the button: put it away when done.
       if (this.touch && digits.length === 4 && e.target.form.elements.name.value.trim()) e.target.blur();
+    });
+    // Let go of a slider: hear the new level, and give the keys back to the game.
+    root.addEventListener('pointerup', (e) => {
+      if (!e.target.dataset?.volume) return;
+      this.a.sound(e.target.dataset.volume === 'sfxVol' ? 'punch' : 'ui');
+      e.target.blur();
     });
     root.addEventListener('keydown', (e) => {
       const code = e.target.form?.elements.code;
@@ -82,6 +94,7 @@ export class UI {
     if (act === 'close') return this.a.isPaused() ? this.pause() : this.closeOverlay();
     if (act === 'toggle') {
       this.a.set(value, !this.settings[value]);
+      this.#syncMute();
       return this.showOverlay(this.#settings());
     }
     if (act === 'option') {
@@ -93,12 +106,16 @@ export class UI {
     }
     if (act === 'mute') {
       this.a.set('muted', !this.settings.muted);
-      for (const m of this.root.querySelectorAll('[data-act=mute]')) m.innerHTML = this.settings.muted ? ICONS.muted : ICONS.sound;
+      this.#syncMute();
       return;
     }
     if (act === 'emotes') return this.hud.querySelector('.emote-menu').toggleAttribute('hidden');
     if (act === 'emote') this.hud.querySelector('.emote-menu').hidden = true;
     this.a[act]?.(value);
+  }
+
+  #syncMute() {
+    for (const m of this.root.querySelectorAll('[data-act=mute]')) m.innerHTML = this.settings.muted ? ICONS.muted : ICONS.sound;
   }
 
   #mute() {
@@ -387,11 +404,14 @@ export class UI {
     const toggle = (key, label) => `<button class="toggle" data-act="toggle" data-value="${key}" role="switch" aria-checked="${s[key]}"><span>${label}</span><i></i></button>`;
     const seg = (key, label, options) =>
       `<div class="row seg"><span>${label}</span>${options.map((o) => `<button class="chip ${s[key] === o ? 'on' : ''}" data-act="option" data-value="${key}:${o}">${o[0].toUpperCase() + o.slice(1)}</button>`).join('')}</div>`;
+    const volume = (key, label) =>
+      `<label class="volume"><span>${label}</span><input type="range" min="0" max="100" step="5" value="${s[key]}" data-volume="${key}" /><b>${s[key]}</b></label>`;
     return el(`<div class="overlay"><div class="panel">
       <h2>Settings</h2>
+      ${volume('musicVol', 'Music')}
+      ${volume('sfxVol', 'Sound effects')}
+      ${toggle('muted', 'Mute everything')}
       ${toggle('shake', 'Camera shake')}
-      ${toggle('sound', 'Sound')}
-      ${toggle('music', 'Music')}
       ${toggle('assist', 'Auto-grab assist')}
       <p class="note">Assist gives a longer grab reach and catches ledges when you slip. Applies from the next round.</p>
       ${seg('quality', 'Quality', ['auto', 'low', 'medium', 'high'])}

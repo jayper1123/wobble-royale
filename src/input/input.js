@@ -50,7 +50,9 @@ export class Input {
     });
     window.addEventListener('keyup', (e) => this.held.delete(e.code));
     window.addEventListener('blur', () => this.reset());
-    window.addEventListener('pointerdown', onGesture);
+    // A finger only counts as the gesture that unlocks audio once it lifts (iOS),
+    // so listen for every end of a tap, not just the start of one.
+    for (const type of ['pointerdown', 'pointerup', 'touchend', 'click']) window.addEventListener(type, onGesture, { capture: true, passive: true });
     this.#bindMouse(canvas);
     this.#bindTouch(touchRoot);
     const layout = () => applyTouchLayout(touchRoot);
