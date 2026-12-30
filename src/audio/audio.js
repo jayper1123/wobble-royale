@@ -190,6 +190,26 @@ export class AudioEngine {
           this.#noise({ dur: 0.08, gain: 0.3, from: 4000, to: 900, at: i * 0.13 });
         }
         break;
+      case 'fuse': // the cannon is about to go
+        this.#noise({ dur: 1.9, gain: 0.2, from: 3000, to: 6500, q: 3 });
+        for (let i = 0; i < 4; i++) this.#tone({ from: 660 + i * 80, dur: 0.09, type: 'square', gain: 0.14, at: i * 0.45 });
+        break;
+      case 'cannon':
+        this.#tone({ from: 150, to: 34, dur: 0.6, gain: 1 });
+        this.#noise({ dur: 0.7, gain: 0.9, from: 1600, to: 80, type: 'lowpass' });
+        break;
+      case 'wave':
+        this.#noise({ dur: 1.5, gain: 0.75, from: 300, to: 2400, q: 0.6 });
+        this.#noise({ dur: 1.1, gain: 0.5, from: 2600, to: 200, type: 'lowpass', at: 0.5 });
+        break;
+      case 'gust':
+        this.#noise({ dur: 2.2, gain: 0.45, from: 250, to: 900, q: 2.5 });
+        for (let i = 0; i < 5; i++) this.#noise({ dur: 0.1, gain: 0.3, from: 500, to: 180, type: 'lowpass', at: i * 0.17 }); // flap flap
+        break;
+      case 'creak':
+        this.#tone({ from: 110, to: 78, dur: 1.1, type: 'sawtooth', gain: 0.12, vibrato: 14, rate: 9 });
+        this.#tone({ from: 230, to: 300, dur: 0.6, type: 'triangle', gain: 0.1, at: 0.35, vibrato: 30, rate: 13 });
+        break;
       case 'count':
         this.#tone({ from: 520, dur: 0.18, type: 'square', gain: 0.18 });
         break;

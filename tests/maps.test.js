@@ -48,6 +48,18 @@ async function playThrough(host, everyone, map) {
   return host.over;
 }
 
+test('a Pirate Ship match finishes online, with bot fill on and off', async () => {
+  const s = await server({ speed: 30 });
+  const [host, guest] = await party(s, 'Host', 'Guest');
+  await host.ask('options', { map: 'pirate' });
+  await until(() => guest.room.map === 'pirate', 1000);
+  await playThrough(host, [host, guest], 'pirate');
+  assert.ok(host.events.some((e) => e.type === 'out' && e.cause === 'sharks'));
+  await host.ask('options', { botFill: false });
+  assert.equal((await playThrough(host, [host, guest], 'pirate')).rows.length, 2);
+  await s.close();
+});
+
 test('a Moving Train match finishes online, with bot fill on and off', async () => {
   const s = await server({ speed: 30 });
   const [host, guest] = await party(s, 'Host', 'Guest');
@@ -94,6 +106,41 @@ test('the client mirror follows the train: wind is predicted and the tunnel arri
   assert.equal(mirror.sim.map.mustDuck(mirror.sim), true);
   await run(30, { ...emptyInput(), grab: true });
   assert.equal(mirror.sim.fighters[mirror.me].state, 'duck', 'the server ducked us; the mirror shows it');
+  mirror.sim.free();
+  await s.close();
+});
+
+test('the client mirror follows the ship: it rolls with the server', async () => {
+  const s = await server();
+  const [host] = await party(s, 'Host');
+  await host.ask('options', { map: 'pirate' });
+  await host.ask('ready', { ready: true });
+  let mirror = null;
+  let queue = [];
+  host.socket.on('start', (m) => (mirror = new RemoteMatch(m, (msg) => host.socket.emit('in', msg))));
+  host.socket.on('snap', (d, e) => queue.push([d, e]));
+  await host.ask('start');
+  await until(() => mirror);
+  const game = s.app.rooms.get(host.code).game;
+  game.match.bots = game.match.players.map((p) => (p.bot ? { update: () => emptyInput() } : null));
+  const events = [];
+  const run = async (ticks) => {
+    for (let i = 0; i < ticks; i++) {
+      for (const [d, e] of queue) mirror.push(d, e);
+      queue = [];
+      events.push(...mirror.step(emptyInput()));
+      await sleep(1000 / 60);
+    }
+  };
+  await run(170);
+  game.match.sim.m.surge.next = 0;
+  game.match.sim.m.cannon.next = 0;
+  await run(170);
+  assert.ok(events.some((e) => e.type === 'surge'));
+  assert.ok(events.some((e) => e.type === 'cannon' && e.stage === 'warn'));
+  assert.ok(Math.abs(mirror.sim.m.tilt - game.match.sim.m.tilt) < 0.03);
+  // The gentle swell alone never passes 0.05.
+  assert.ok(Math.abs(mirror.sim.m.tilt) > 0.06, `rolled ${mirror.sim.m.tilt}`);
   mirror.sim.free();
   await s.close();
 });

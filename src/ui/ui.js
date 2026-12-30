@@ -22,7 +22,7 @@ const HOWTO = [
   ['headbutt', 'Headbutt', keys('H') + '. Huge hit, but it rattles you too.', 'Headbutt button'],
   ['climb', 'Climb', 'Grab a ledge, then push towards it or jump. ' + keys('E') + ' climbs ladders and people.', 'Grab a ledge, push up'],
   ['emote', 'Emote', keys('1') + keys('2') + keys('3') + keys('4'), 'Smiley button'],
-  ['win', 'Win', 'Be the last one standing. Knock everyone off the roof or the train. First to 3 rounds.', 'Same'],
+  ['win', 'Win', 'Be the last one standing. Knock everyone off the roof, train or ship. First to 3 rounds.', 'Same'],
 ];
 
 export class UI {

@@ -242,6 +242,24 @@ export const train = {
 
   /** While this is true, Grab means "get down and hold on". */
   mustDuck: (sim) => sim.m.tunnel.phase !== IDLE,
+  /** A tunnel is coming. Returns true when this tick's keys are all about surviving it. */
+  survive(sim, bot, f, out, rng, d) {
+    const { tunnel } = sim.m;
+    if (tunnel.phase === IDLE) return false;
+    if (bot.tunnelSeen !== tunnel.n) {
+      bot.tunnelSeen = tunnel.n;
+      bot.ducks = rng.chance(d.recover * 0.85); // not every bot keeps its head
+      bot.duckAt = rng.range(0.35, 1.4);
+    }
+    if (!bot.ducks) return false;
+    const p = f.body.translation();
+    const passed = tunnel.phase === PASS && tunnel.x < p.x - 1;
+    const soon = tunnel.phase === PASS || tunnel.t > T.TUNNEL.warn - bot.duckAt;
+    // Letting go of grab throws whatever we hold; the duck comes on a later tick.
+    if (passed || !soon || p.y <= T.TUNNEL.height || f.holding) return false;
+    out.grab = f.grounded;
+    return true;
+  },
 
   // ---- surfaces and climbing
   surfaceKind: () => 'roof',

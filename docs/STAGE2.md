@@ -5,7 +5,8 @@
 The server runs `src/sim` (the same `Match` as solo play) at 60 Hz and decides
 everything: map, seed, timer, phase, scores, props, fighter bodies, hits,
 knockouts, grabs, throws, climbing, stamina, eliminations and credit, plus each
-map's moving parts (crane, seesaw and net; tunnels, turns and bridges).
+map's moving parts (crane, seesaw and net; tunnels, turns and bridges; ship tilt,
+cannon, waves and gusts).
 Clients send input frames only.
 
 This is not lockstep. `@dimforge/rapier3d-compat` is only deterministic on one

@@ -66,8 +66,8 @@ export class Effects {
     this.burst('puff', at, { n: big ? 6 : 2, speed: 2, size: 0.14, life: 0.3 });
   }
 
-  splash(at, small) {
-    this.burst('puff', at, { n: small ? 12 : 44, speed: small ? 2 : 4.2, up: small ? 2 : 5.5, size: small ? 0.12 : 0.24, life: 1, colors: ['#8d8d9e', '#a9a9ba', '#76768a'], gravity: -16 });
+  splash(at, small, colors = ['#8d8d9e', '#a9a9ba', '#76768a']) {
+    this.burst('puff', at, { n: small ? 12 : 44, speed: small ? 2 : 4.2, up: small ? 2 : 5.5, size: small ? 0.12 : 0.24, life: 1, colors, gravity: -16 });
   }
 
   word(text, at, { color: fill = '#ffe14d', scale = 1 } = {}) {

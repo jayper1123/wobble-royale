@@ -65,6 +65,7 @@ class Predictor {
     const s = snap.fighters[me];
     const f = sim.fighters[0];
     sim.tick = snap.roundTick;
+    sim.time = snap.roundTick * DT;
     sim.map.restore(sim, snap.m);
     f.body.setEnabled(true);
     f.body.setTranslation(s.p, true);
@@ -75,6 +76,7 @@ class Predictor {
       stamina: s.stamina,
       grounded: s.grounded,
       groundKind: s.groundKind,
+      slipUntil: s.slipping ? sim.time + 0.5 : 0,
       airTime: s.airTime,
       assist: false,
       jumpBuffer: 0,

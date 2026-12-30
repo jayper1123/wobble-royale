@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { EffectComposer, RenderPass, EffectPass, SMAAEffect, BloomEffect, VignetteEffect, HueSaturationEffect } from 'postprocessing';
 
+const FORE_AFT = new THREE.Vector3(0, 0, 1);
+
 const QUALITY = {
   low: { pixelRatio: 1, shadow: 0, post: false, outline: false },
   medium: { pixelRatio: 1.5, shadow: 1024, post: 'aa', outline: true },
@@ -37,8 +39,11 @@ export class Stage {
     this.renderer.info.autoReset = false;
 
     this.look = new THREE.Vector3(1, 0, -0.3);
+    this.aim = new THREE.Vector3();
     this.distance = 27;
     this.shake = 0;
+    /** The ship's roll. The camera turns against it, so the deck is seen to tilt. */
+    this.roll = 0;
     /** Framing for the map on screen; the arena supplies it. */
     this.map = null;
   }
@@ -149,7 +154,9 @@ export class Stage {
 
     const pitch = mode === 'closeup' ? 0.28 : portrait ? 0.78 : 0.66;
     this.camera.position.set(this.look.x, this.look.y + Math.sin(pitch) * this.distance, this.look.z + Math.cos(pitch) * this.distance);
-    this.camera.lookAt(this.look);
+    this.camera.position.applyAxisAngle(FORE_AFT, -this.roll);
+    this.camera.up.set(0, 1, 0).applyAxisAngle(FORE_AFT, -this.roll);
+    this.camera.lookAt(this.aim.copy(this.look).applyAxisAngle(FORE_AFT, -this.roll));
     this.shake *= Math.exp(-dt * 7);
     if (shake && this.shake > 0.005) {
       this.camera.position.x += (Math.random() - 0.5) * this.shake;

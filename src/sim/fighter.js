@@ -647,7 +647,7 @@ function steer(sim, f, input, accel, decel, speed) {
   const dx = tx - rx;
   const dz = tz - rz;
   const dist = Math.hypot(dx, dz);
-  const rate = (m > 0.1 ? accel : decel) * DT;
+  const rate = (m > 0.1 ? accel : decel) * DT * (sim.map.grip?.(sim, f) ?? 1);
   const k = dist > rate ? rate / dist : 1;
   f.body.setLinvel({ x: rx + dx * k + bx, y: v.y, z: rz + dz * k + bz }, true);
 }

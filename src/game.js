@@ -20,7 +20,8 @@ import { Input } from './input/input.js';
 import { UI } from './ui/ui.js';
 
 const DEFAULTS = { shake: true, sound: true, music: true, muted: false, assist: true, quality: 'auto', difficulty: 'normal', botFill: true, skin: 'construction', color: 'red', name: '', map: 'rooftop' };
-const OUT_WORDS = { fall: 'BYE BYE!', cement: 'SPLOOSH!', shaft: 'GOING DOWN!', crane: 'CRANE FAIL!', tracks: 'NEXT STOP: BYE!' };
+const SEA_SPRAY = ['#ffffff', '#bfe6ff', '#5fb8e8'];
+const OUT_WORDS = { fall: 'BYE BYE!', cement: 'SPLOOSH!', shaft: 'GOING DOWN!', crane: 'CRANE FAIL!', tracks: 'NEXT STOP: BYE!', sharks: 'SPLOOSH!' };
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -603,6 +604,7 @@ export class Game {
     const sound = (n, o) => live && a.play(n, o);
     const shake = (n) => live && this.stage.addShake(n);
     for (const e of events) {
+      this.arena.event?.(e);
       // Behind the skin picker and win screen the fight stays quiet.
       if (this.#isShowcase() && e.type !== 'newRound' && e.type !== 'matchEnd') continue;
       switch (e.type) {
@@ -647,9 +649,14 @@ export class Game {
         case 'escape': fx.word('NOPE!', e, { color: '#9bffb0', scale: 0.8 }); fx.poof(e, 6); sound('wake'); break;
         case 'emote': sound('emote', e); break;
         case 'net': fx.word('BOING!', e, { color: '#ffb057' }); fx.poof(e, 10); sound('net'); shake(0.2); break;
-        case 'splash': fx.splash(e, e.small); sound('splash'); shake(e.small ? 0.05 : 0.35); break;
+        case 'splash': fx.splash(e, e.small, m.sim.map.id === 'pirate' ? SEA_SPRAY : undefined); sound('splash'); shake(e.small ? 0.05 : 0.35); break;
         case 'out': {
           const at = { x: e.x, y: Math.max(e.y, 0.2), z: e.z };
+          if (e.cause === 'sharks') {
+            // Right where they hit the water, not up at deck height.
+            fx.splash(e, false, SEA_SPRAY);
+            sound('splash');
+          }
           fx.poof(at, 18);
           fx.burst('star', at, { n: 10, speed: 5, size: 0.3, life: 0.8, colors: ['#ffe14d', '#ffffff'] });
           fx.word(OUT_WORDS[e.cause], at, { color: e.cause === 'cement' ? '#d7d7e6' : '#ffe14d', scale: 1.15 });
@@ -690,6 +697,41 @@ export class Game {
           shake(0.4);
           break;
         case 'duck': sound('ledge'); break;
+        case 'surge':
+          if (live) this.ui.announce('HOLD ON!', { color: '#ffe14d', long: true });
+          sound('creak');
+          break;
+        case 'gust':
+          if (e.stage === 'warn') {
+            if (live) this.ui.announce(e.dir > 0 ? 'GUST! \u25b6' : '\u25c0 GUST!', { color: '#ffffff', long: true });
+            sound('gust');
+          }
+          break;
+        case 'wave':
+          if (e.stage === 'warn') {
+            if (live) this.ui.announce('BIG WAVE!', { color: '#8fe8ff', long: true });
+          } else {
+            fx.splash(e, false, SEA_SPRAY);
+            sound('wave');
+            shake(0.3);
+          }
+          break;
+        case 'cannon':
+          if (e.stage === 'warn') {
+            if (live) this.ui.announce('CANNON!', { color: '#ff6b6b', long: true });
+            sound('fuse');
+          } else {
+            fx.poof(e, 14);
+            sound('cannon');
+            shake(0.3);
+          }
+          break;
+        case 'blasted':
+          fx.word('KABOOM!', e, { color: '#ffb057', scale: 1.1 });
+          fx.hit(e, true);
+          sound('headbutt');
+          shake(0.45);
+          break;
         case 'newRound': this.#newSim(); break;
         case 'matchEnd':
           if (live) this.#showWin(e.winner);
@@ -788,6 +830,7 @@ export class Game {
     this.view.netIntact = sim.netIntact;
     for (const k in this.cur.map) this.view.map[k] = this.prev.map[k] + (this.cur.map[k] - this.prev.map[k]) * alpha;
     this.view.sim = sim;
+    this.stage.roll = sim.map.id === 'pirate' ? this.view.map.tilt : 0;
     this.arena.update(dt, this.time, this.view);
     // The train lurching round a bend.
     if (sim.map.id === 'train' && !this.demo && this.settings.shake) this.stage.addShake(Math.abs(this.view.map.turn) * dt * 1.4);
@@ -958,6 +1001,7 @@ export class Game {
     else if (me.state === 'ko') hint = 'Dizzy! Hang in there.';
     else if (me.state === 'duck') hint = 'Hold on tight...';
     else if (match.phase === 'fight' && sim.map.mustDuck?.(sim) && me.state === 'normal') hint = touch ? 'Tunnel! Hold Grab to duck' : 'Tunnel! Hold L to duck';
+    else if (sim.map.id === 'pirate' && sim.m.cannon.phase === 1 && Math.abs(me.body.translation().x - sim.m.cannon.x) < 1.3) hint = 'Cannon! Get out of the red lane';
     else if (me.heldBy !== null) hint = touch ? 'Wiggle the stick to break free!' : 'Wiggle the move keys, punch or headbutt to break free!';
     else if (me.state === 'hang') hint = touch ? 'Push towards the ledge or tap Jump to climb' : 'Push towards the ledge or press Space to climb';
     else if (me.state === 'ladder') hint = 'Push up to climb, Jump to hop off';

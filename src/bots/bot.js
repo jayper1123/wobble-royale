@@ -82,7 +82,7 @@ export function createBot(id, difficulty, seed) {
       }
       this.willRecover = null;
 
-      if (sim.map.mustDuck?.(sim) && this.dodge(sim, f, out)) return out;
+      if (sim.map.survive?.(sim, this, f, out, rng, d)) return out;
 
       if (f.stats.kos > this.lastKos) {
         this.lastKos = f.stats.kos;
@@ -110,24 +110,6 @@ export function createBot(id, difficulty, seed) {
       }
       out.grab = now < this.grabUntil;
       return out;
-    },
-
-    /** A tunnel is coming. Returns true when this tick's keys are all about surviving it. */
-    dodge(sim, f, out) {
-      const { tunnel } = sim.m;
-      if (this.tunnelSeen !== tunnel.n) {
-        this.tunnelSeen = tunnel.n;
-        this.ducks = rng.chance(d.recover * 0.85); // not every bot keeps its head
-        this.duckAt = rng.range(0.35, 1.4);
-      }
-      if (!this.ducks) return false;
-      const x = f.body.translation().x;
-      const passed = tunnel.phase === 2 && tunnel.x < x - 1;
-      const soon = tunnel.phase === 2 || tunnel.t > 3.2 - this.duckAt;
-      if (passed || !soon || f.body.translation().y <= -0.12) return false;
-      if (f.holding) return false; // letting go of grab throws what we hold; then duck
-      out.grab = f.grounded;
-      return true;
     },
 
     /** Run and jump across a gap. Returns true while committed to the crossing. */
@@ -186,6 +168,33 @@ export function createBot(id, difficulty, seed) {
           gx = r.x;
           gz = r.z;
           if (dist(p, r) < 1.3) this.grabUntil = sim.time + 0.3;
+        }
+      }
+
+      // Now and then, climb somewhere high and look down on people.
+      const perch = sim.map.perch;
+      if (perch) {
+        const up = feet > perch.height - 0.5;
+        if (this.perchUntil === undefined && !up && f.grounded && range > 3 && this.prop === null && rng.chance(0.025)) this.perchUntil = sim.time + 7;
+        if (this.perchUntil !== undefined) {
+          if (up) {
+            this.perchUntil = Math.min(this.perchUntil, sim.time + 2.2);
+            this.move = [0, 0];
+          }
+          if (sim.time > this.perchUntil) this.perchUntil = undefined;
+          else if (up && range > 2) return;
+          else if (!up) {
+            const l = perch.ladder;
+            const lx = l.x + l.nx * 0.5 - p.x;
+            const lz = l.z + l.nz * 0.5 - p.z;
+            const far = Math.hypot(lx, lz);
+            if (f.state === 'ladder') this.move = [0, -1];
+            else if (far < 0.7) {
+              this.move = [-l.nx, -l.nz];
+              this.press.climb = true;
+            } else this.move = avoid(sim, p, lx / far, lz / far);
+            return;
+          }
         }
       }
 

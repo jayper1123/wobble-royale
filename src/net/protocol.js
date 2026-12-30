@@ -4,7 +4,7 @@ import { MAPS } from '../shared/roster.js';
 import { mapById } from '../sim/maps/index.js';
 
 /** Bumped whenever messages change shape, so a tab from before an update says so. */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 export const TICK_RATE = 60;
 export const SNAPSHOT_EVERY = 2; // ticks, so 30 snapshots a second
 export const INPUT_BATCH = 2; // input frames per message
@@ -128,7 +128,7 @@ export function encodeSnapshot(tick, match, acks) {
     w.quat(f.body.rotation());
     w.i16(Math.atan2(Math.sin(f.yaw), Math.cos(f.yaw)) * 10000);
     w.u8(STATES.indexOf(f.state));
-    w.u8((f.grounded ? 1 : 0) | (f.groundKind === 'crate' ? 2 : 0) | (f.assist ? 4 : 0));
+    w.u8((f.grounded ? 1 : 0) | (f.groundKind === 'crate' ? 2 : 0) | (f.assist ? 4 : 0) | (f.slipUntil > sim.time ? 8 : 0));
     w.u8(u8(f.stamina * 255));
     w.u8(u8(f.airTime * 100));
     w.i8(f.heldBy ?? -1);
@@ -172,6 +172,7 @@ export function decodeSnapshot(data) {
     f.grounded = !!(flags & 1);
     f.groundKind = flags & 2 ? 'crate' : 'roof';
     f.assist = !!(flags & 4);
+    f.slipping = !!(flags & 8);
     f.stamina = r.u8() / 255;
     f.airTime = r.u8() / 100;
     const heldBy = r.i8();

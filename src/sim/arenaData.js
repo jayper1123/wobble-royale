@@ -53,6 +53,10 @@ export const PROP_KINDS = {
   crate: { shape: 'box', half: [0.37, 0.37, 0.37], mass: 0.65, carry: 'over', heavy: true, walk: 0.82 },
   suitcase: { shape: 'box', half: [0.36, 0.23, 0.15], mass: 0.35, carry: 'front' },
   coal: { shape: 'box', half: [0.18, 0.15, 0.18], mass: 0.16, carry: 'front' },
+  chest: { shape: 'box', half: [0.45, 0.3, 0.3], mass: 0.9, carry: 'over', heavy: true, walk: 0.76 },
+  bucket: { shape: 'cylinder', hh: 0.24, r: 0.24, mass: 0.2, carry: 'front' },
+  cannonball: { shape: 'ball', r: 0.22, mass: 0.6, carry: 'front', heavy: true, walk: 0.88 },
+  fish: { shape: 'box', half: [0.38, 0.09, 0.13], mass: 0.18, carry: 'front' },
   plank: { shape: 'box', half: [1.0, 0.07, 0.17], mass: 0.35, carry: 'over' },
   toolbox: { shape: 'box', half: [0.36, 0.2, 0.19], mass: 0.45, carry: 'front' },
 };

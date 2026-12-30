@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import * as A from '../sim/arenaData.js';
 import { part, mesh, merge, toon, box, cyl, sphere, cone, torus, canvasTexture, outlineMaterial, worldBox, strut, disposeTree } from './toon.js';
 import { buildTrain } from './trainView.js';
+import { buildPirate } from './pirateView.js';
 import { HALF } from '../sim/constants.js';
 import { makeRng } from '../sim/rng.js';
 
@@ -33,7 +34,7 @@ const stripes = (repeat) =>
     { repeat },
   );
 
-const BUILDERS = { rooftop: buildRooftop, train: buildTrain };
+const BUILDERS = { rooftop: buildRooftop, train: buildTrain, pirate: buildPirate };
 
 /** The scenery for one map. `dispose()` takes it all down again. */
 export function buildArena(scene, id = 'rooftop') {
@@ -407,6 +408,34 @@ export function buildProp(kind) {
   } else if (kind === 'coal') {
     parts.push(part(new THREE.DodecahedronGeometry(0.21), '#2e2b3a', { s: [1, 0.85, 1] }));
     parts.push(part(new THREE.DodecahedronGeometry(0.09), '#4b4760', { p: [0.09, 0.08, 0.06] }));
+  } else if (kind === 'chest') {
+    const [x, y, z] = def.half;
+    parts.push(part(box(x * 2, y * 1.3, z * 2, 0.06), '#8a5232', { p: [0, -y * 0.35, 0] }));
+    parts.push(part(cyl(z, z, x * 2, 18), '#a86c34', { p: [0, y * 0.3, 0], r: [0, 0, Math.PI / 2], s: [0.62, 1, 1] }));
+    for (const dx of [-x * 0.7, x * 0.7]) {
+      parts.push(part(box(0.1, y * 1.33, z * 2.04, 0.02), '#ffc22e', { p: [dx, -y * 0.35, 0] }));
+      parts.push(part(cyl(z * 1.02, z * 1.02, 0.1, 18), '#ffc22e', { p: [dx, y * 0.3, 0], r: [0, 0, Math.PI / 2], s: [0.62, 1, 1] }));
+    }
+    parts.push(part(box(0.18, 0.2, 0.05, 0.03), '#ffe9a8', { p: [0, 0.02, z] }));
+  } else if (kind === 'bucket') {
+    parts.push(part(cyl(def.r, def.r * 0.8, def.hh * 2, 18, true), '#e0a92e'));
+    parts.push(part(cyl(def.r * 0.8, def.r * 0.8, 0.05, 18), '#b98a22', { p: [0, -def.hh + 0.03, 0] }));
+    parts.push(part(cyl(def.r * 0.9, def.r * 0.9, 0.04, 18), '#8fd0ee', { p: [0, def.hh * 0.6, 0] }));
+    parts.push(part(torus(def.r, 0.028), '#8b93a7', { p: [0, def.hh, 0], r: [Math.PI / 2, 0, 0] }));
+    parts.push(part(cyl(0.035, 0.035, 0.75, 8), '#d99a52', { p: [0.1, def.hh + 0.22, 0], r: [0, 0, -0.45] }));
+    parts.push(part(sphere(0.13, 10, 8), '#f4ecff', { p: [-0.07, def.hh - 0.04, 0], s: [1.2, 0.6, 1.2] }));
+  } else if (kind === 'cannonball') {
+    parts.push(part(sphere(def.r), '#3d3a55'));
+    parts.push(part(sphere(def.r * 0.22), '#8b93a7', { p: [-def.r * 0.4, def.r * 0.55, def.r * 0.6] }));
+  } else if (kind === 'fish') {
+    const [x, y, z] = def.half;
+    parts.push(part(sphere(1, 16, 10), '#6fc3d4', { p: [0.06, 0, 0], s: [x * 0.82, y, z] }));
+    parts.push(part(sphere(1, 12, 8), '#e9f6f8', { p: [0.06, -y * 0.35, 0], s: [x * 0.7, y * 0.75, z * 1.01] }));
+    parts.push(part(cone(0.14, 0.22, 4), '#3f93a8', { p: [-x + 0.08, 0, 0], r: [0, 0, -Math.PI / 2], s: [1, 1, 0.4] }));
+    for (const side of [-1, 1]) {
+      parts.push(part(sphere(0.045), '#ffffff', { p: [x * 0.55, y * 0.5, side * z * 0.7] }));
+      parts.push(part(sphere(0.022), '#2b2546', { p: [x * 0.58, y * 0.55, side * z * 0.95] }));
+    }
   } else if (kind === 'plank') {
     parts.push(part(box(def.half[0] * 2, def.half[1] * 2, def.half[2] * 2, 0.03), '#eab368'));
     for (const x of [-0.82, 0.82]) parts.push(part(sphere(0.04), STEEL, { p: [x, def.half[1], 0] }));

@@ -73,6 +73,7 @@ export class Sim {
     let col;
     if (def.shape === 'box') col = RAPIER.ColliderDesc.cuboid(...def.half);
     else if (def.shape === 'cone') col = RAPIER.ColliderDesc.cone(def.hh, def.r);
+    else if (def.shape === 'ball') col = RAPIER.ColliderDesc.ball(def.r);
     else col = RAPIER.ColliderDesc.cylinder(def.hh, def.r);
     col.setMass(def.mass).setFriction(0.7).setRestitution(0.2).setCollisionGroups(groups(G_PROP, ALL));
     const collider = this.world.createCollider(col, body);

@@ -1,6 +1,6 @@
 # Wobble Royale
 
-Wobbly humans, a rooftop or a moving train, last one standing. Play solo against three bots, or
+Wobbly humans on a rooftop, a moving train or a pirate ship, last one standing. Play solo against three bots, or
 send friends a link and fight them online: four-player free-for-all, best of 5.
 
 ## Run it
@@ -92,7 +92,7 @@ Run a single instance only, since rooms are not shared between instances.
 
 - Best of 5: first to 3 round wins, or most wins after 5 (ties go to KOs, then throws).
 - 90 seconds per round. On time-out the survivor closest to the centre wins.
-- Out if you fall off. On the rooftop the cement vat and the shaft count too.
+- Out if you fall off or go overboard. On the rooftop the cement vat and the shaft count too.
 - Dizzy (knocked-out) wobblers are lifted overhead and fly much further than awake ones.
 - The safety net off the left edge of the rooftop saves one faller per round, then breaks.
 
@@ -105,6 +105,16 @@ Run a single instance only, since rooms are not shared between instances.
   hold the floor, hang off a side, or stand down in the cargo wagon. Anyone else
   gets swept backwards.
 - Sharp turns slide the cargo sideways, and on bridges the handrails fold away.
+
+## Pirate Ship
+
+- The deck rolls all the time. A big roll is called ("HOLD ON!") a second early.
+- **Cannon:** a red lane shows where the ball will cross, 2 seconds ahead. Step
+  out of it or jump.
+- **Waves** shove anyone in their path and leave them slipping; a **gust** off the
+  sail pushes everyone the way the arrow points.
+- A rope ladder climbs to the crow's nest, and there is a plank. Anyone who goes
+  in the water is out.
 
 ## Layout
 
