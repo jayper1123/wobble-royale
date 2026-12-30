@@ -12,6 +12,8 @@ const TYPES = {
   '.png': 'image/png',
   '.json': 'application/json',
   '.wasm': 'application/wasm',
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json',
 };
 
 export function staticFiles(root = fileURLToPath(new URL('../dist', import.meta.url))) {
@@ -38,7 +40,7 @@ export function staticFiles(root = fileURLToPath(new URL('../dist', import.meta.
     const headers = {
       'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
       // Vite puts a content hash in asset names, so those never change.
-      'cache-control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+      'cache-control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : path.startsWith('/icons/') ? 'public, max-age=86400' : 'no-cache',
       'x-content-type-options': 'nosniff',
       vary: 'accept-encoding',
     };

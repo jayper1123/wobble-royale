@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect id="bg" width="512" height="512" fill="#38bdf8"/>
+  <circle cx="256" cy="290" r="196" fill="#8fdcff"/>
+  <g id="hero" stroke="#2b2546" stroke-width="18" stroke-linejoin="round" stroke-linecap="round">
+    <!-- wobble marks -->
+    <path d="M70 262q-24 42 0 84M442 196q24 42 0 84" fill="none" stroke="#fff" stroke-width="20"/>
+    <g transform="rotate(-9 256 300)">
+      <!-- feet and flailing arms -->
+      <ellipse cx="196" cy="434" rx="44" ry="28" fill="#2b2546"/>
+      <ellipse cx="326" cy="434" rx="44" ry="28" fill="#2b2546"/>
+      <path d="M150 300q-66-2-70-66a32 32 0 0 1 62-6q6 24 36 26z" fill="#ff4d5a"/>
+      <path d="M362 326q64 6 66 66a32 32 0 0 1-62 6q-6-22-36-24z" fill="#ff4d5a"/>
+      <!-- body -->
+      <path d="M256 150c96 0 144 68 144 150 0 90-60 136-144 136s-144-46-144-136c0-82 48-150 144-150z" fill="#ff4d5a"/>
+      <!-- face -->
+      <ellipse cx="208" cy="270" rx="40" ry="46" fill="#fff" stroke-width="14"/>
+      <ellipse cx="306" cy="270" rx="40" ry="46" fill="#fff" stroke-width="14"/>
+      <circle cx="218" cy="280" r="19" fill="#2b2546" stroke="none"/>
+      <circle cx="298" cy="262" r="19" fill="#2b2546" stroke="none"/>
+      <path d="M204 344q52 14 104 0q-6 56-52 56t-52-56z" fill="#2b2546" stroke-width="14"/>
+      <path d="M232 386q24-20 48 0q-24 16-48 0z" fill="#ff9bb0" stroke="none"/>
+      <!-- crown -->
+      <path d="M170 168L150 66l62 46 44-70 44 70 62-46-20 102q-86-26-172 0z" fill="#ffc22e"/>
+      <circle cx="150" cy="64" r="17" fill="#ffc22e" stroke-width="12"/>
+      <circle cx="256" cy="44" r="17" fill="#ffc22e" stroke-width="12"/>
+      <circle cx="362" cy="64" r="17" fill="#ffc22e" stroke-width="12"/>
+    </g>
+  </g>
+</svg>

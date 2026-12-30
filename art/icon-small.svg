@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Drawn on the 32px grid: just the crown, the eyes and the grin survive at tab size. -->
+  <rect width="32" height="32" rx="7" fill="#38bdf8"/>
+  <g stroke="#2b2546" stroke-width="2" stroke-linejoin="round">
+    <ellipse cx="16" cy="20" rx="12.5" ry="11" fill="#ff4d5a"/>
+    <path d="M8 12L7 2.5l5 4.500L16 1.500l4 5.500 5-4.500-1 9.500q-8-2.5-16 0z" fill="#ffc22e"/>
+  </g>
+  <ellipse cx="11.500" cy="18.500" rx="3.6" ry="4" fill="#fff"/>
+  <ellipse cx="20.500" cy="18.500" rx="3.6" ry="4" fill="#fff"/>
+  <circle cx="12.300" cy="19" r="2" fill="#2b2546"/>
+  <circle cx="19.700" cy="19" r="2" fill="#2b2546"/>
+  <path d="M11.500 24.500q4.500 1 9 0q-1 4-4.500 4t-4.500-4z" fill="#2b2546"/>
+</svg>

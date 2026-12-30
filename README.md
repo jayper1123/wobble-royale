@@ -142,6 +142,13 @@ Top right, four lines at most, each gone after four seconds. It can be switched 
 - Online, lines come from server events, and the server picks the wording, so a room reads the same feed. Solo uses the local match.
 - Lines and the rules for picking them are in `src/shared/feed.js`. Write them in the past tense with no "'s" after a name, so they still read right for "You".
 
+## Icons and home screen
+
+The icons and `public/manifest.webmanifest` are ordinary files, so a push to GitHub is all Render needs. The drawings they were rendered from are in `art/` (`icon.svg`, a simpler `icon-small.svg` for 32px, and a pixel-drawn `icon-16.svg`).
+
+- iPhone and iPad: in Safari, Share, then Add to Home Screen. Android: in Chrome, the menu, then Add to Home screen.
+- Opened from the home screen, the game runs full screen. It keeps its own settings there, apart from the browser's, and invite links still open in the browser.
+
 ## Moving Train
 
 - Three cars with gaps between them; the middle one is an open cargo wagon with a
