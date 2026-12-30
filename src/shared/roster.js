@@ -1,0 +1,21 @@
+// Names, colours and skin ids shared by the browser and the server. No three.js here.
+export const COLORS = [
+  { id: 'red', hex: '#ff4d5a' },
+  { id: 'blue', hex: '#3b8cff' },
+  { id: 'green', hex: '#2fc66b' },
+  { id: 'purple', hex: '#9a5cff' },
+  { id: 'orange', hex: '#ff8a1f' },
+  { id: 'pink', hex: '#ff6fb5' },
+];
+export const SKIN_TONES = ['#ffd2a8', '#f2b183', '#c98559', '#8d5a3b'];
+
+export const SKINS = [
+  { id: 'construction', name: 'Construction Worker' },
+  { id: 'hockey', name: 'Hockey Player' },
+  { id: 'coach', name: 'Gym Coach' },
+  { id: 'chef', name: 'Chef' },
+];
+export const LOCKED_SKINS = ['Rabbi', 'Principal', 'Lifeguard', 'Astronaut', 'Sumo', 'Chicken Suit', 'Snowboarder', 'Goalie'];
+
+export const BOT_NAMES = ['Gary', 'Brenda', 'Dave', 'Noodle', 'Pat', 'Mo', 'Biscuit', 'Lou', 'Tina', 'Chuck'];
+export const DIFFICULTIES = ['easy', 'normal', 'hard'];

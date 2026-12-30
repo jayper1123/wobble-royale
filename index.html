@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#2b2546" />
+    <title>Wobble Royale</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='18' r='12' fill='%23ffd2a8'/%3E%3Cpath d='M4 14a12 11 0 0 1 24 0z' fill='%23ffc22e'/%3E%3Ccircle cx='12' cy='19' r='2'/%3E%3Ccircle cx='20' cy='19' r='2'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="labels"></div>
+    <div id="touch" hidden>
+      <div class="stick-zone"></div>
+      <div class="stick"><i></i></div>
+      <div class="pad">
+        <button class="touch-btn headbutt" data-action="headbutt"></button>
+        <button class="touch-btn jump" data-action="jump"></button>
+        <button class="touch-btn grab" data-action="grab"></button>
+        <button class="touch-btn punch" data-action="punch"></button>
+      </div>
+    </div>
+    <div id="ui"></div>
+    <div id="boot">
+      <div class="boot-face"></div>
+      <p id="boot-text">Waking up the wobblers...</p>
+      <button id="boot-retry" class="btn" hidden>Try again</button>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,223 @@
+// HTTP + Socket.IO on one origin: serves the built game and runs the rooms.
+import { createServer } from 'node:http';
+import { randomInt } from 'node:crypto';
+import { Server } from 'socket.io';
+import { initPhysics } from '../src/sim/sim.js';
+import { normalizeCode, TICK_RATE } from '../src/net/protocol.js';
+import { Room } from './room.js';
+import { staticFiles } from './static.js';
+
+export const DEFAULTS = {
+  seatGraceMs: 60_000, // a dropped player can come back within this
+  hostGraceMs: 30_000, // then the crown moves on (long enough to go and paste the link)
+  emptyRoomMs: 60_000,
+  idleRoomMs: 10 * 60_000,
+  maxRooms: 40,
+  maxMatches: 3, // a full match measured about 3% of a fast core; the free tier has about 10%
+  speed: 1, // tests run matches faster than real time
+};
+
+/** Allows `max` calls per `ms` for one socket. */
+function limiter(max, ms) {
+  let count = 0;
+  let from = Date.now();
+  return () => {
+    const now = Date.now();
+    if (now - from > ms) {
+      from = now;
+      count = 0;
+    }
+    return ++count <= max;
+  };
+}
+
+export async function createApp(options = {}) {
+  const config = { ...DEFAULTS, ...options };
+  await initPhysics();
+  const rooms = new Map();
+
+  const serve = staticFiles(options.dist);
+  const http = createServer((req, res) => {
+    if (req.url === '/healthz') {
+      const matches = [...rooms.values()].filter((r) => r.game).length;
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      return res.end(JSON.stringify({ ok: true, rooms: rooms.size, matches, uptime: Math.round(process.uptime()) }));
+    }
+    serve(req, res);
+  });
+
+  const io = new Server(http, { maxHttpBufferSize: 4096, pingInterval: 10_000, pingTimeout: 12_000, serveClient: false });
+
+  const release = (socket, code) => {
+    socket.leave(code);
+    if (socket.data.code === code) socket.data.code = socket.data.pid = null;
+  };
+
+  const close = (room, reason) => {
+    for (const seat of room.connected) {
+      seat.socket.emit('closed', reason);
+      release(seat.socket, room.code);
+    }
+    room.dispose();
+    rooms.delete(room.code);
+  };
+
+  const newCode = () => {
+    for (;;) {
+      const code = `WOB-${randomInt(1000, 10000)}`;
+      if (!rooms.has(code)) return code;
+    }
+  };
+
+  // ---------------------------------------------------------------- match clock
+
+  let clock = null;
+  let last = 0;
+  let owed = 0;
+  const step = 1000 / TICK_RATE;
+  const runClock = () => {
+    if (clock) return;
+    last = performance.now();
+    owed = 0;
+    clock = setInterval(() => {
+      const now = performance.now();
+      owed += (now - last) * config.speed;
+      last = now;
+      // After a CPU stall, drop time instead of spiralling.
+      owed = Math.min(owed, step * 5 * config.speed);
+      let busy = false;
+      for (; owed >= step; owed -= step) {
+        busy = false;
+        for (const room of rooms.values()) {
+          if (!room.game) continue;
+          busy = true;
+          try {
+            room.tick();
+          } catch (err) {
+            console.error(`room ${room.code} failed`, err);
+            close(room, 'error');
+          }
+        }
+        if (!busy) break;
+      }
+      if (![...rooms.values()].some((r) => r.game)) {
+        clearInterval(clock);
+        clock = null;
+      }
+    }, step);
+  };
+
+  // ---------------------------------------------------------------- sockets
+
+  io.on('connection', (socket) => {
+    const allow = { input: limiter(150, 1000), action: limiter(30, 2000), room: limiter(8, 10_000) };
+    const current = () => rooms.get(socket.data.code);
+
+    const leave = () => {
+      const room = current();
+      if (!room) return;
+      room.remove(socket.data.pid);
+      release(socket, room.code);
+      if (!room.humans.length) close(room, 'empty');
+    };
+
+    const enter = (room, result) => {
+      if (result.ok) {
+        socket.data.code = room.code;
+        socket.data.pid = result.pid;
+        socket.join(room.code);
+      }
+      return result;
+    };
+
+    // Every request gets an answer through its acknowledgement callback.
+    const on = (event, limit, handler) => {
+      socket.on(event, (data, reply) => {
+        const answer = typeof reply === 'function' ? reply : () => {};
+        if (!limit()) return answer({ ok: false, error: 'Slow down a little.' });
+        try {
+          answer(handler(data && typeof data === 'object' ? data : {}) ?? { ok: true });
+        } catch (err) {
+          console.error(`${event} failed`, err);
+          answer({ ok: false, error: 'Something broke on the server.' });
+        }
+      });
+    };
+
+    on('create', allow.room, (data) => {
+      leave();
+      if (rooms.size >= config.maxRooms) return { ok: false, error: 'The server is full. Try again in a minute.' };
+      const room = new Room(newCode(), {
+        io: { release },
+        config,
+        canStartMatch: () => [...rooms.values()].filter((r) => r.game).length < config.maxMatches,
+      });
+      const result = enter(room, room.join(socket, data));
+      if (result.ok) rooms.set(room.code, room);
+      return result;
+    });
+    on('join', allow.room, (data) => {
+      leave();
+      const room = rooms.get(normalizeCode(data.code));
+      if (!room) return { ok: false, error: 'No room has that code. Check it with your host.' };
+      return enter(room, room.join(socket, data));
+    });
+    on('resume', allow.room, (data) => {
+      const room = rooms.get(normalizeCode(data.code));
+      if (!room) return { ok: false, error: 'That room has closed.' };
+      if (current() && current() !== room) leave();
+      return enter(room, room.resume(socket, data.token));
+    });
+    on('look', allow.action, (data) => current()?.look(socket.data.pid, data));
+    on('ready', allow.action, (data) => current()?.ready(socket.data.pid, data.ready));
+    on('options', allow.action, (data) => current()?.options(socket.data.pid, data));
+    on('kick', allow.action, (data) => current()?.kick(socket.data.pid, data.pid));
+    on('start', allow.action, () => {
+      const result = current()?.start(socket.data.pid) ?? { ok: false, error: 'That room has closed.' };
+      if (result.ok) runClock();
+      return result;
+    });
+    on('leave', allow.action, () => leave());
+
+    socket.on('in', (message) => {
+      if (allow.input()) current()?.input(socket.data.pid, message);
+    });
+    socket.on('echo', (data, reply) => {
+      const seat = current()?.seat(socket.data.pid);
+      if (seat && Number.isFinite(data)) seat.ping = Math.max(0, Math.min(9999, Math.round(data)));
+      if (typeof reply === 'function') reply();
+    });
+    socket.on('disconnect', () => {
+      const room = current();
+      if (!room) return;
+      const seat = room.seat(socket.data.pid);
+      // A resume may already have moved the seat to a newer socket.
+      if (seat?.socket === socket) room.disconnect(seat.pid);
+    });
+  });
+
+  let beat = 0;
+  const janitor = setInterval(() => {
+    beat++;
+    for (const room of rooms.values()) {
+      const reason = room.sweep();
+      if (reason) close(room, reason);
+      else if (beat % 2 === 0 && !room.game) room.pings();
+    }
+    if ([...rooms.values()].some((r) => r.game)) runClock();
+  }, config.sweepMs ?? 1000);
+
+  return {
+    http,
+    io,
+    rooms,
+    listen: (port = 0, host) => new Promise((resolve) => http.listen(port, host, () => resolve(http.address().port))),
+    async close(reason = 'restart') {
+      clearInterval(janitor);
+      clearInterval(clock);
+      clock = null;
+      for (const room of [...rooms.values()]) close(room, reason);
+      await new Promise((resolve) => io.close(() => resolve()));
+    },
+  };
+}
