@@ -1,6 +1,8 @@
 // DOM screens and HUD. Knows nothing about physics or three.js.
 import { ICONS } from './icons.js';
 import { SKINS, LOCKED_SKINS, COLORS, DIFFICULTIES, MAPS } from '../shared/roster.js';
+import { TEAMS, MODES, modeById, lineup, startProblem, teamCounts } from '../shared/teams.js';
+import { ROUND } from '../sim/constants.js';
 
 const el = (html) => {
   const t = document.createElement('template');
@@ -12,6 +14,8 @@ export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const keys = (...k) => k.map((x) => `<kbd>${x}</kbd>`).join('');
 const EMOTES = ['Wave', 'Dance', 'Flex', 'Point and laugh'];
+const PIPS = '<i></i>'.repeat(ROUND.winsNeeded);
+const FIRST_TO = `First to ${ROUND.winsNeeded}`;
 
 const HOWTO = [
   ['move', 'Move', keys('W', 'A', 'S', 'D') + ' or arrows', 'Left stick'],
@@ -22,7 +26,7 @@ const HOWTO = [
   ['headbutt', 'Headbutt', keys('H') + '. Huge hit, but it rattles you too.', 'Headbutt button'],
   ['climb', 'Climb', 'Grab a ledge, then push towards it or jump. ' + keys('E') + ' climbs ladders and people.', 'Grab a ledge, push up'],
   ['emote', 'Emote', keys('1') + keys('2') + keys('3') + keys('4'), 'Smiley button'],
-  ['win', 'Win', 'Be the last one standing. Knock everyone off the roof, train or ship. First to 3 rounds.', 'Same'],
+  ['win', 'Win', 'Be the last one, or the last team, standing. Knock everyone else off the roof, train or ship. First to 3 round wins takes the match.', 'Same'],
 ];
 
 export class UI {
@@ -223,37 +227,67 @@ export class UI {
     if (!me) return;
     const host = room.host === pid;
     const running = room.phase === 'match';
-    const others = room.seats.filter((s) => s && s.pid !== pid);
-    const humans = room.seats.filter((s) => s?.connected);
+    const mode = modeById(room.mode);
+    const seated = room.seats.filter(Boolean);
+    const others = seated.filter((s) => s.pid !== pid);
+    const humans = seated.filter((s) => s.connected);
     const readyCount = humans.filter((s) => s.ready).length;
-    const needFriend = !room.botFill && humans.length < 2;
+    const problem = startProblem(room.mode, room.botFill, humans);
+    const plan = lineup(room.mode, room.botFill, humans);
     const skinName = (id) => SKINS.find((k) => k.id === id)?.name;
     const hex = (id) => COLORS.find((c) => c.id === id)?.hex;
+    const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-    const seat = (s) => {
-      if (!s) return `<li class="open">${room.botFill ? 'A bot takes this seat' : 'Open seat'}</li>`;
-      return `<li style="--c:${hex(s.color)}" class="${s.connected ? '' : 'away'}">
+    const seat = (s) => `<li style="--c:${mode.teams ? TEAMS[s.team].hex : hex(s.color)}" class="${s.connected ? '' : 'away'}">
         <div class="who"><b>${esc(s.name)}</b>${s.pid === room.host ? `<i class="crown" role="img" aria-label="Host">${ICONS.crown}</i>` : ''}${s.pid === pid ? '<em>you</em>' : ''}
-          <small>${skinName(s.skin)}, ${s.color}</small></div>
+          <small><i class="dot" style="background:${hex(s.color)}"></i>${skinName(s.skin)}, ${s.color}</small></div>
         <span class="ping" data-ping="${s.pid}">${s.ping ? `${s.ping} ms` : ''}</span>
         <span class="state ${s.ready ? 'ok' : ''}">${!s.connected ? 'Reconnecting' : running ? '' : s.ready ? 'Ready' : 'Not ready'}</span>
+        ${host && mode.teams && !running ? `<button class="chip move" data-act="team" data-value="${s.pid}:${1 - s.team}" aria-label="Move ${esc(s.name)} to ${TEAMS[1 - s.team].name}">To ${TEAMS[1 - s.team].name}</button>` : ''}
         ${host && s.pid !== pid && !running ? `<button class="chip kick" data-act="kick" data-value="${s.pid}" aria-label="Remove ${esc(s.name)}">Kick</button>` : ''}
       </li>`;
-    };
+
+    let seats;
+    if (!mode.teams) {
+      const free = mode.total - seated.length;
+      const rest = !free ? '' : `<li class="open">${room.botFill ? `${count(free, 'bot fills', 'bots fill')} the other ${free === 1 ? 'seat' : 'seats'}` : count(free, 'open seat')}</li>`;
+      seats = `<ol class="seats">${seated.map(seat).join('')}${rest}</ol>`;
+    } else {
+      const block = (t) => {
+        const team = TEAMS[t];
+        const members = seated.filter((s) => s.team === t);
+        const open = mode.size ? Math.max(0, mode.size - members.length) : plan.bots[t];
+        const join = !running && mode.size && me.team !== t && open > 0;
+        let rest = '';
+        if (open) {
+          const what = room.botFill ? count(open, 'bot') : count(open, 'open seat');
+          rest = `<li class="open" style="--c:${team.hex}"><span>${what}</span>${join ? `<button class="chip" data-act="team" data-value="${pid}:${t}">Join ${team.name}</button>` : ''}</li>`;
+        } else if (!members.length) rest = `<li class="open" style="--c:${team.hex}">Nobody yet</li>`;
+        const size = plan.humans[t] + plan.bots[t];
+        return `<div class="team-block" style="--c:${team.hex}">
+          <h3><span>${team.name} team</span><small>${count(size, 'player')}</small></h3>
+          <ol class="seats">${members.map(seat).join('')}${rest}</ol>
+        </div>`;
+      };
+      const size = (t) => plan.humans[t] + plan.bots[t];
+      const uneven = Math.abs(teamCounts(seated)[0] - teamCounts(seated)[1]) > 1;
+      seats = `<div class="versus" role="status"><b style="--c:${TEAMS[0].hex}">${size(0)}</b><span>vs</span><b style="--c:${TEAMS[1].hex}">${size(1)}</b>
+          ${host ? `<button class="chip" data-act="balance" ${running || !uneven ? 'disabled' : ''}>Auto-balance</button>` : ''}</div>
+        ${block(0)}${block(1)}`;
+    }
 
     let status = message;
     if (!status && running) status = "A match is being played. You're in the next one.";
-    else if (!status && needFriend) status = host ? 'At least 2 players are needed. Invite a friend or turn bot fill on.' : 'At least 2 players are needed. Waiting for more.';
+    else if (!status && problem) status = problem;
     else if (!status && !readyCount) status = 'Press Ready when you are set.';
     else if (!status) status = host ? `${readyCount} of ${humans.length} ready.` : 'Waiting for the host to start.';
 
     const top = room.results?.rows[0];
-    const last = top && !running ? `<p class="last">${esc(top.name)} won the last match, ${top.wins} ${top.wins === 1 ? 'round' : 'rounds'}.</p>` : '';
+    const winner = room.results && (room.results.team ?? null) !== null ? `${TEAMS[room.results.team].name} team` : top && esc(top.name);
+    const last = top && !running ? `<p class="last">${winner} won the last match, ${count(top.wins, 'round')}.</p>` : '';
 
     const results = room.results
-      ? `<h3>Last match</h3><table><thead><tr><th>Wobbler</th><th>Rounds</th><th>KOs</th><th>Throws</th></tr></thead><tbody>${room.results.rows
-          .map((r) => `<tr><td><i style="background:${r.hex}"></i>${esc(r.name)}</td><td>${r.wins}</td><td>${r.kos}</td><td>${r.throws}</td></tr>`)
-          .join('')}</tbody></table>`
+      ? `<h3>Last match</h3>${this.#table(room.results.rows)}`
       : '';
 
     const node = el(`<section class="lobby"><div class="panel">
@@ -262,11 +296,15 @@ export class UI {
         <button class="chip" data-act="copyCode">Copy code</button>
         <button class="chip" data-act="copyLink">Copy link</button>
         ${navigator.share ? '<button class="chip" data-act="share">Share</button>' : ''}
-        <span class="on-map">${MAPS.find((m) => m.id === room.map)?.name ?? ''}</span>
+        <span class="on-map">${mode.name}, ${MAPS.find((m) => m.id === room.map)?.name ?? ''}</span>
       </div>
-      <ol class="seats">${room.seats.map(seat).join('')}</ol>
+      <div class="map-head"><h3>Mode</h3><small>${host ? `${FIRST_TO} round wins` : 'The host picks'}</small></div>
+      <div class="row modes" role="group" aria-label="Mode">${MODES.map(
+        (m) => `<button class="chip ${room.mode === m.id ? 'on' : ''}" data-act="mode" data-value="${m.id}" aria-pressed="${room.mode === m.id}" ${running || !host ? 'disabled' : ''}>${m.name}</button>`,
+      ).join('')}</div>
+      ${seats}
       <div class="fill" role="group" aria-label="Fill empty seats with bots">
-        <span>Fill empty seats with bots${host ? '' : `<small>${room.botFill ? `${cap(room.difficulty)} bots. ` : ''}Only the host can change this.</small>`}</span>
+        <span>${mode.id === 'custom' ? 'Bots even up the teams' : 'Fill empty seats with bots'}${host ? '' : `<small>${room.botFill ? `${cap(room.difficulty)} bots. ` : ''}Only the host can change this.</small>`}</span>
         <div class="onoff">${[true, false]
           .map((v) => `<button class="chip ${room.botFill === v ? 'on' : ''}" data-act="botFill" data-value="${v ? 'on' : 'off'}" aria-pressed="${room.botFill === v}" ${running || !host ? 'disabled' : ''}>${v ? 'On' : 'Off'}</button>`)
           .join('')}</div>
@@ -278,7 +316,7 @@ export class UI {
       <div class="row actions">
         <button class="btn" data-act="leave">Leave</button>
         <button class="btn ${host ? '' : 'big'} ${me.ready ? 'on' : ''}" data-act="ready" aria-pressed="${me.ready}" ${running ? 'disabled' : ''}>${me.ready ? 'Ready!' : 'Ready up'}</button>
-        ${host ? `<button class="btn big" data-act="startRoom" ${running || !readyCount || needFriend ? 'disabled' : ''}>Start</button>` : ''}
+        ${host ? `<button class="btn big" data-act="startRoom" ${running || !readyCount || problem ? 'disabled' : ''}>Start</button>` : ''}
       </div>
       ${results}
       <h3>Your wobbler</h3>
@@ -299,6 +337,16 @@ export class UI {
     const scroll = this.screen?.classList.contains('lobby') ? this.screen.querySelector('.panel').scrollTop : 0;
     this.#set(node);
     node.querySelector('.panel').scrollTop = scroll;
+  }
+
+  /** Scoreboard shared by the victory screen and the lobby. */
+  #table(rows) {
+    const dot = (r) => (r.team === 0 || r.team === 1 ? TEAMS[r.team].hex : r.hex);
+    return `<table><thead><tr><th>Wobbler</th><th>Rounds</th><th>KOs</th><th>Throws</th></tr></thead><tbody>${rows
+      .map(
+        (r) => `<tr><td><i style="background:${dot(r)}"></i>${esc(r.name)}${r.teamkills ? `<small class="oops">${r.teamkills} team KO</small>` : ''}</td><td>${r.wins}</td><td>${r.kos}</td><td>${r.throws}</td></tr>`,
+      )
+      .join('')}</tbody></table>`;
   }
 
   pings(map) {
@@ -353,16 +401,25 @@ export class UI {
   }
 
   match(players, me = 0) {
-    const node = el(`<section class="hud">
-      <div class="clock"><span class="round-no"></span><strong></strong></div>
+    const teams = players.some((p) => p.team === 0 || p.team === 1);
+    this.teamOf = teams ? players.map((p) => p.team) : null;
+    const order = players.map((_, i) => i).sort((x, y) => (teams ? players[x].team - players[y].team : 0) || x - y);
+    const side = (t) => `<div class="side" style="--c:${TEAMS[t].hex}" data-t="${t}"><strong>0</strong><div><b>${TEAMS[t].name}</b><span class="pips">${PIPS}</span></div></div>`;
+    const node = el(`<section class="hud ${teams ? 'teams' : ''} ${players.length > 4 ? 'crowd' : ''}">
+      <div class="topbar">
+        ${teams ? side(0) : ''}
+        <div class="clock"><span class="round-no"></span><strong></strong><span>${FIRST_TO}</span></div>
+        ${teams ? side(1) : ''}
+      </div>
       <div class="scores">
-        ${players
-          .map(
-            (p, i) => `<div class="score" style="--c:${p.hex}" data-i="${i}">
-              <b>${esc(p.name)}</b><span class="pips"><i></i><i></i><i></i></span>
+        ${order
+          .map((i) => {
+            const p = players[i];
+            return `<div class="score ${i === me ? 'me' : ''}" style="--c:${teams ? TEAMS[p.team].hex : p.hex}" data-i="${i}">
+              <b>${esc(p.name)}</b><small class="kos"></small>${teams ? '' : `<span class="pips">${PIPS}</span>`}
               ${i === me ? '<span class="stam"><i></i></span>' : ''}
-            </div>`,
-          )
+            </div>`;
+          })
           .join('')}
       </div>
       <div class="corner">
@@ -401,7 +458,7 @@ export class UI {
     apply(value);
   }
 
-  updateHud({ round, time, wins, out, stamina, hint }) {
+  updateHud({ round, time, wins, kos, out, stamina, hint }) {
     if (!this.hud) return;
     const q = (s) => this.hud.querySelector(s);
     this.#put('round', round, (v) => (q('.round-no').textContent = `Round ${v}`));
@@ -409,10 +466,22 @@ export class UI {
       q('.clock strong').textContent = `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`;
       q('.clock').classList.toggle('low', v <= 10);
     });
+    const light = (box, w) => [...box.children].forEach((pip, n) => pip.classList.toggle('on', n < w));
     wins.forEach((w, i) => {
-      this.#put(`w${i}`, w, () => [...q(`.score[data-i="${i}"] .pips`).children].forEach((pip, n) => pip.classList.toggle('on', n < w)));
+      if (!this.teamOf) this.#put(`w${i}`, w, () => light(q(`.score[data-i="${i}"] .pips`), w));
+      this.#put(`k${i}`, kos[i], (v) => (q(`.score[data-i="${i}"] .kos`).textContent = v ? `${v} KO` : ''));
       this.#put(`o${i}`, out[i], (v) => q(`.score[data-i="${i}"]`).classList.toggle('out', v));
     });
+    if (this.teamOf) {
+      for (const t of [0, 1]) {
+        const w = wins[this.teamOf.indexOf(t)];
+        this.#put(`t${t}`, w, () => {
+          const box = q(`.side[data-t="${t}"]`);
+          box.querySelector('strong').textContent = w;
+          light(box.querySelector('.pips'), w);
+        });
+      }
+    }
     this.#put('stam', Math.round(stamina * 50), () => {
       q('.stam i').style.width = `${stamina * 100}%`;
       q('.stam').classList.toggle('low', stamina < 0.3);
@@ -446,15 +515,15 @@ export class UI {
     );
   }
 
-  win({ champion, rows, online }) {
+  win({ champion, rows, online, team = null, mine = false }) {
+    const side = team === null ? null : TEAMS[team];
+    const title = side ? (mine ? 'Your team wins!' : `${side.name} team wins!`) : champion.you ? 'You win!' : `${esc(champion.name)} wins!`;
     this.#set(
       el(`<section class="win">
-        <h2 style="color:${champion.hex}">${champion.you ? 'You win!' : `${esc(champion.name)} wins!`}</h2>
+        <h2 style="color:${side?.hex ?? champion.hex}">${title}</h2>
         <div class="panel">
-          <table>
-            <thead><tr><th>Wobbler</th><th>Rounds</th><th>KOs</th><th>Throws landed</th></tr></thead>
-            <tbody>${rows.map((r) => `<tr><td><i style="background:${r.hex}"></i>${esc(r.name)}</td><td>${r.wins}</td><td>${r.kos}</td><td>${r.throws}</td></tr>`).join('')}</tbody>
-          </table>
+          <p class="first-to">${FIRST_TO} round wins</p>
+          ${this.#table(rows)}
           <div class="row actions">
             ${
               online

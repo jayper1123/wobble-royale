@@ -14,12 +14,13 @@ import { LevelProbe } from './render/probe.js';
 import { FighterView } from './render/fighterView.js';
 import { Effects } from './render/effects.js';
 import { SKINS, COLORS, SKIN_TONES } from './render/skins.js';
-import { BOT_NAMES, isPlayableMap } from './shared/roster.js';
+import { BOT_NAMES, isPlayableMap, botOutfit } from './shared/roster.js';
+import { TEAMS, isMode } from './shared/teams.js';
 import { AudioEngine } from './audio/audio.js';
 import { Input } from './input/input.js';
 import { UI } from './ui/ui.js';
 
-const DEFAULTS = { shake: true, sound: true, music: true, muted: false, assist: true, quality: 'auto', difficulty: 'normal', botFill: true, skin: 'construction', color: 'red', name: '', map: 'rooftop' };
+const DEFAULTS = { shake: true, sound: true, music: true, muted: false, assist: true, quality: 'auto', difficulty: 'normal', botFill: true, skin: 'construction', color: 'red', name: '', map: 'rooftop', mode: 'ffa' };
 const SEA_SPRAY = ['#ffffff', '#bfe6ff', '#5fb8e8'];
 const OUT_WORDS = { fall: 'BYE BYE!', cement: 'SPLOOSH!', shaft: 'GOING DOWN!', crane: 'CRANE FAIL!', tracks: 'NEXT STOP: BYE!', sharks: 'SPLOOSH!' };
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -146,6 +147,16 @@ export class Game {
         this.session?.request('options', { botFill });
       },
       difficulty: (difficulty) => this.session?.request('options', { difficulty }),
+      mode: (mode) => {
+        this.#set('mode', mode); // remembered for the next room we host
+        this.session?.request('options', { mode });
+      },
+      team: async (value) => {
+        const [target, team] = value.split(':').map(Number);
+        const r = await this.session?.request('team', { target, team });
+        if (r && !r.ok) this.#showLobby(r.error);
+      },
+      balance: () => this.session?.request('balance'),
       map: (map) => {
         this.#set('map', map); // remembered for the next room we host
         if (this.room) return this.session?.request('options', { map });
@@ -260,7 +271,7 @@ export class Game {
     const { skin, color, assist } = this.settings;
     const me = { name, skin, color, assist };
     this.#connect(async (session) => {
-      const r = mode === 'join' ? await session.join({ ...me, code }) : await session.create({ ...me, botFill: this.settings.botFill, map: this.#chosenMap });
+      const r = mode === 'join' ? await session.join({ ...me, code }) : await session.create({ ...me, botFill: this.settings.botFill, map: this.#chosenMap, mode: isMode(this.settings.mode) ? this.settings.mode : 'ffa' });
       if (!r.ok && this.session === session) {
         this.ui.formBusy(false);
         this.ui.formError(r.error);
@@ -436,7 +447,8 @@ export class Game {
   #startDemo(map = 'rooftop') {
     this.online = false;
     this.me = 0;
-    const players = [0, 1, 2, 3].map((i) => this.#botPlayer(COLORS[i], 'normal'));
+    const players = [];
+    for (let i = 0; i < 4; i++) players.push(this.#botPlayer(players, 'normal'));
     this.demo = true;
     this.#begin(players, { map });
   }
@@ -454,23 +466,18 @@ export class Game {
     this.ui.skins({ picked: this.settings.skin, color: this.settings.color, prematch: this.prematch });
   }
 
-  #botPlayer(color, difficulty, used = []) {
+  #botPlayer(others, difficulty) {
     let name = pick(BOT_NAMES);
-    while (used.includes(name)) name = pick(BOT_NAMES);
-    used.push(name);
-    return { name, hex: color.hex, color: color.id, skin: pick(SKINS).id, tone: pick(SKIN_TONES), bot: true, difficulty };
+    while (others.some((p) => p.name === name)) name = pick(BOT_NAMES);
+    return { name, ...botOutfit(others), tone: pick(SKIN_TONES), team: null, bot: true, difficulty };
   }
 
   startMatch(overrides = {}) {
     this.audio.unlock();
     const s = this.settings;
     const mine = COLORS.find((c) => c.id === s.color) ?? COLORS[0];
-    const others = COLORS.filter((c) => c !== mine).sort(() => Math.random() - 0.5);
-    const used = [];
-    const players = [
-      { name: 'You', hex: mine.hex, color: mine.id, skin: s.skin, tone: SKIN_TONES[0], bot: false, assist: s.assist },
-      ...[0, 1, 2].map((i) => this.#botPlayer(others[i], overrides.difficulty ?? s.difficulty, used)),
-    ];
+    const players = [{ name: 'You', hex: mine.hex, color: mine.id, skin: s.skin, tone: SKIN_TONES[0], team: null, bot: false, assist: s.assist }];
+    for (let i = 0; i < 3; i++) players.push(this.#botPlayer(players, overrides.difficulty ?? s.difficulty));
     this.demo = false;
     this.online = false;
     this.me = 0;
@@ -495,7 +502,7 @@ export class Game {
     this.rings = players.map((p, i) => {
       const r = new THREE.Mesh(
         new THREE.RingGeometry(i === this.me ? 0.46 : 0.38, i === this.me ? 0.66 : 0.48, 32).rotateX(-Math.PI / 2),
-        new THREE.MeshBasicMaterial({ color: p.hex, transparent: true, opacity: 0.9, depthWrite: false }),
+        new THREE.MeshBasicMaterial({ color: this.#flag(p), transparent: true, opacity: 0.9, depthWrite: false }),
       );
       this.stage.scene.add(r);
       return r;
@@ -503,7 +510,8 @@ export class Game {
     for (const t of this.tags) t.remove();
     this.tags = players.map((p, i) => {
       const t = document.createElement('div');
-      t.className = `tag-label${i === this.me && !p.bot ? ' you' : ''}`;
+      t.className = `tag-label${i === this.me && !p.bot ? ' you' : ''}${p.team === 0 || p.team === 1 ? ' team' : ''}`;
+      t.style.setProperty('--c', this.#flag(p));
       t.innerHTML = '<b></b><s hidden><i></i></s>';
       t.firstChild.textContent = i === this.me && !p.bot ? 'YOU' : p.name;
       t.hidden = true;
@@ -511,6 +519,20 @@ export class Game {
       return t;
     });
     this.#newSim();
+  }
+
+  /** The colour that says whose side someone is on. */
+  #flag(player) {
+    return TEAMS[player.team]?.hex ?? player.hex;
+  }
+
+  /** A puff of each side's colour where everyone lands at the start of a round. */
+  #spawnEffects() {
+    if (this.demo) return;
+    this.match.sim.fighters.forEach((f, i) => {
+      const at = f.body.translation();
+      this.effects.burst('star', { x: at.x, y: at.y + 0.3, z: at.z }, { n: 9, speed: 3.2, up: 2.6, size: 0.24, life: 0.9, gravity: -7, colors: [this.#flag(this.match.players[i]), '#ffffff'] });
+    });
   }
 
   /** A new round has a fresh physics world: reset everything that tracks it. */
@@ -535,6 +557,7 @@ export class Game {
     this.screamed = new Set();
     this.views.forEach((v) => v.reset());
     this.effects.clear();
+    this.#spawnEffects();
     this.acc = 0;
     this.slow = 0;
   }
@@ -587,9 +610,11 @@ export class Game {
     const rows =
       serverRows ??
       m.players
-        .map((p, i) => ({ name: p.name, hex: p.hex, wins: m.wins[i], kos: m.totals[i].kos, throws: m.totals[i].throws, i }))
+        .map((p, i) => ({ name: p.name, hex: p.hex, team: p.team, wins: m.wins[i], kos: m.totals[i].kos, throws: m.totals[i].throws, teamkills: m.totals[i].teamkills, i }))
         .sort((a, b) => (a.i === champion ? -1 : b.i === champion ? 1 : b.wins - a.wins || b.kos - a.kos));
-    this.ui.win({ champion: { ...m.players[champion], you: champion === this.me }, rows, online: this.online });
+    const team = m.teams ? m.players[champion].team : null;
+    const mine = team !== null && m.players[this.me].team === team;
+    this.ui.win({ champion: { ...m.players[champion], you: champion === this.me }, rows, online: this.online, team, mine });
     this.#setMode('win');
     this.audio.play('fanfare');
   }
@@ -665,7 +690,7 @@ export class Game {
           // Slow motion on the knockout that decides the round: the clip moment.
           // (Not online: the server sets the pace.)
           if (!this.online && m.phase === 'fight' && m.sim.alive().length <= 1) this.slow = 0.9;
-          if (live && e.id === this.me) this.ui.announce("You're out!", { color: '#ff8b8b' });
+          if (live && e.id === this.me) this.ui.announce(e.teamThrow ? 'Thrown out by your own side!' : "You're out!", { color: '#ff8b8b', long: !!e.teamThrow });
           break;
         }
         case 'count': if (live) { this.ui.announce(String(e.n)); sound('count'); } break;
@@ -673,8 +698,10 @@ export class Game {
         case 'roundEnd':
           if (live) {
             const p = m.players[e.winner];
-            const who = e.winner === this.me ? 'You take' : `${p.name} takes`;
-            this.ui.announce(e.reason === 'time' ? `Time! ${who} it` : `${who} the round!`, { color: p.hex, long: true });
+            let who = e.winner === this.me ? 'You take' : `${p.name} takes`;
+            if (m.teams) who = p.team === m.players[this.me].team ? 'Your team takes' : `${TEAMS[p.team].name} takes`;
+            const lead = { time: 'Time! ', teamkill: 'Own goal! ' }[e.reason] ?? '';
+            this.ui.announce(`${lead}${who} the round!`, { color: this.#flag(p), long: true });
             sound('fanfare');
           }
           break;
@@ -893,7 +920,7 @@ export class Game {
         emote: f.emote?.type ?? 0,
         holdPoint,
         ledge,
-        win: match.phase === 'roundEnd' && match.winner === i,
+        win: match.phase === 'roundEnd' && match.side(match.winner) === match.side(i),
       });
       if (f.state === 'ko') this.effects.dizzy(view.head.position, this.time + i);
       if (pos.y < -1.4 && !this.screamed.has(i)) {
@@ -997,7 +1024,7 @@ export class Game {
 
     const touch = this.ui.touch;
     let hint = '';
-    if (me.state === 'out') hint = "You're out. Next round in a moment.";
+    if (me.state === 'out') hint = match.teams && match.phase === 'fight' ? "You're out. Your team fights on." : "You're out. Next round in a moment.";
     else if (me.state === 'ko') hint = 'Dizzy! Hang in there.';
     else if (me.state === 'duck') hint = 'Hold on tight...';
     else if (match.phase === 'fight' && sim.map.mustDuck?.(sim) && me.state === 'normal') hint = touch ? 'Tunnel! Hold Grab to duck' : 'Tunnel! Hold L to duck';
@@ -1015,6 +1042,7 @@ export class Game {
       round: match.round,
       time: match.timeLeft,
       wins: match.wins,
+      kos: match.wins.map((_, i) => match.kos(i)),
       out: sim.fighters.map((f) => f.state === 'out'),
       stamina: me.stamina,
       hint,

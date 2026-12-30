@@ -37,6 +37,11 @@ export const SPAWNS = [
   [6.4, 0.8],
   [-2.2, 2.6],
   [4.2, -2.8],
+  // five to eight players
+  [-8.4, 0.4],
+  [-3.2, -1.6],
+  [2.0, 0.9],
+  [8.2, 2.4],
 ];
 
 /** [kind, x, y, z, orientation]. A barrel laid along z rolls along the deck when it tilts. */

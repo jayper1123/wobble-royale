@@ -2,7 +2,7 @@
 import * as C from '../sim/constants.js';
 import { emptyInput } from '../sim/input.js';
 import { makeRng } from '../sim/rng.js';
-import { heldObject } from '../sim/fighter.js';
+import { heldObject, findGrabTarget } from '../sim/fighter.js';
 
 const DIFFICULTY = {
   easy: { rest: 3.4, think: 0.42, aim: 0.55, punch: 0.45, grab: 0.3, butt: 0.04, mistake: 0.07, recover: 0.5, wiggle: 0.35, climbDelay: 0.9, leader: 0.1 },
@@ -109,6 +109,11 @@ export function createBot(id, difficulty, seed) {
         if (len > 0.5) [out.mx, out.mz] = avoid(sim, p, out.mx / len, out.mz / len);
       }
       out.grab = now < this.grabUntil;
+      // Don't snatch up a teammate who happens to be nearest.
+      if (out.grab && f.team !== null) {
+        const next = findGrabTarget(sim, f);
+        if (next?.kind === 'fighter' && sim.friends(id, next.id)) out.grab = false;
+      }
       return out;
     },
 
@@ -127,7 +132,7 @@ export function createBot(id, difficulty, seed) {
     think(sim, f) {
       const p = f.body.translation();
       const feet = p.y - C.HALF;
-      const foes = sim.fighters.filter((o) => o.id !== id && o.state !== 'out' && o.heldBy !== id);
+      const foes = sim.fighters.filter((o) => o.id !== id && o.state !== 'out' && o.heldBy !== id && !sim.friends(id, o.id));
       if (!foes.length) {
         this.move = [0, 0];
         return;
@@ -286,7 +291,8 @@ export function createBot(id, difficulty, seed) {
 
       if (!isFighter) {
         const foe = sim.fighters[this.target ?? 0];
-        const t = foe && foe.id !== id && foe.state !== 'out' ? foe : sim.fighters.find((o) => o.id !== id && o.state !== 'out');
+        const enemy = (o) => o.id !== id && o.state !== 'out' && !sim.friends(id, o.id);
+        const t = foe && enemy(foe) ? foe : sim.fighters.find(enemy);
         if (!t) {
           out.grab = false;
           return out;
@@ -298,6 +304,14 @@ export function createBot(id, difficulty, seed) {
         out.mz = Math.cos(a);
         if ((range < 6.5 && f.holdTime > 0.25 + d.think) || f.holdTime > 2.5) out.grab = false;
         else [out.mx, out.mz] = avoid(sim, p, out.mx, out.mz);
+        return out;
+      }
+
+      // Grabbed a teammate by mistake: put them straight back down.
+      if (sim.friends(id, held.id)) {
+        out.mx = out.mz = 0;
+        out.grab = false;
+        out.gentle = true;
         return out;
       }
 

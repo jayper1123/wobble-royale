@@ -65,7 +65,7 @@ test('a Moving Train match finishes online, with bot fill on and off', async () 
   const [host, guest] = await party(s, 'Host', 'Guest');
   await host.ask('options', { map: 'train' });
   const withBots = await playThrough(host, [host, guest], 'train');
-  assert.equal(withBots.rows.length, 4);
+  assert.equal(withBots.rows.length, 8);
   assert.ok(host.events.some((e) => e.type === 'out' && e.cause === 'tracks'));
   await host.ask('options', { botFill: false });
   const humans = await playThrough(host, [host, guest], 'train');

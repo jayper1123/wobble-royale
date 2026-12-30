@@ -7,6 +7,7 @@ import { groups } from './physics.js';
 const { DT } = C;
 const ALL = 0xffff;
 const DOWN = { x: 0, y: -1, z: 0 };
+const FRIENDLY = 0.35; // knockback and dizziness dealt to a teammate
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 function facing(f) {
@@ -113,8 +114,15 @@ function wakeUp(sim, f) {
 /** Shared damage path for punches and headbutts. */
 function applyHit(sim, a, t, dx, dz, spec, butt) {
   const p = t.body.translation();
-  t.lastHitBy = a.id;
-  t.lastHitTick = sim.tick;
+  const friend = sim.friends(a.id, t.id);
+  // Teammates shove each other about, but far less, and can't knock them off a ledge.
+  const soft = friend ? FRIENDLY : 1;
+  // A teammate's tap never takes the knockout credit off an enemy, or becomes one.
+  if (!friend) {
+    t.thrownBy = null;
+    t.lastHitBy = a.id;
+    t.lastHitTick = sim.tick;
+  }
   t.sinceHit = 0;
   a.stats.hits++;
   t.emote = null;
@@ -122,33 +130,33 @@ function applyHit(sim, a, t, dx, dz, spec, butt) {
   if (fromHeld) {
     // Fighting back against your grabber works you loose.
     a.escape += butt ? 1 : C.GRAB.escapePunch;
-  } else if (t.holding) releaseHold(sim, t);
+  } else if (t.holding && !friend) releaseHold(sim, t);
   if (t.state === 'duck') t.state = 'normal';
 
   if (t.state === 'hang') {
-    t.stamina -= butt ? 1 : 0.34;
-    if (t.stamina <= 0 || butt) {
+    t.stamina -= friend ? 0.05 : butt ? 1 : 0.34;
+    if (!friend && (t.stamina <= 0 || butt)) {
       leaveClimb(sim, t);
       t.body.setLinvel({ x: dx * 3, y: 1, z: dz * 3 }, true);
     }
   } else {
     leaveClimb(sim, t);
-    const k = fromHeld && !butt ? 0.2 : 1;
+    const k = (fromHeld && !butt ? 0.2 : 1) * soft;
     if (t.heldBy === null) t.body.setLinvel({ x: dx * spec.knock * k, y: spec.up * k, z: dz * spec.knock * k }, true);
     else if (t.heldBy !== a.id) t.escape += 0.25;
   }
-  t.daze += spec.daze;
+  t.daze += spec.daze * soft;
   if (t.daze >= C.DAZE.ko) knockOut(sim, t);
   else if (t.state === 'normal' || t.state === 'stunned') {
     if (t.heldBy === null) {
       t.state = 'stunned';
-      t.stunLeft = spec.stun;
+      t.stunLeft = spec.stun * soft;
     }
   }
   sim.emit(butt ? 'headbutt' : 'punch', { id: a.id, target: t.id, hit: true, x: p.x - dx * 0.3, y: p.y + 0.45, z: p.z - dz * 0.3 });
 }
 
-function strikeTarget(sim, a, range, minDot) {
+function strikeTarget(sim, a, range, minDot, enemiesOnly = false) {
   if (a.heldBy !== null) return sim.fighters[a.heldBy];
   if (a.state === 'ride') return sim.fighters[a.mount];
   const [fx, fz] = facing(a);
@@ -157,6 +165,8 @@ function strikeTarget(sim, a, range, minDot) {
   let bestScore = Infinity;
   for (const t of sim.fighters) {
     if (t === a || t.state === 'out') continue;
+    const friend = sim.friends(a.id, t.id);
+    if (friend && enemiesOnly) continue;
     const q = sim.seen(a, t);
     const dx = q.x - p.x;
     const dz = q.z - p.z;
@@ -164,9 +174,11 @@ function strikeTarget(sim, a, range, minDot) {
     if (d > range || Math.abs(q.y - p.y) > 1.5) continue;
     const dot = d > 0.01 ? (dx * fx + dz * fz) / d : 1;
     if (d > 0.75 && dot < minDot) continue;
-    if (d - dot * 0.4 < bestScore) {
+    // With an enemy and a friend both in reach, hit the enemy.
+    const score = d - dot * 0.4 + (friend ? 0.9 : 0);
+    if (score < bestScore) {
       best = t;
-      bestScore = d - dot * 0.4;
+      bestScore = score;
     }
   }
   return best;
@@ -174,7 +186,7 @@ function strikeTarget(sim, a, range, minDot) {
 
 /** Aim assist: turn to face a nearby opponent when you start a strike. */
 function autoFace(sim, f) {
-  const t = strikeTarget(sim, f, 2.3, -0.2);
+  const t = strikeTarget(sim, f, 2.3, -0.2, true);
   if (!t) return;
   const p = f.body.translation();
   const q = t.body.translation();
@@ -313,7 +325,11 @@ export function findGrabTarget(sim, f) {
     }
   };
   for (const t of sim.fighters) {
-    if (t !== f && t.state !== 'out' && t.heldBy === null && !(t.state === 'ride' && t.mount === f.id)) consider('fighter', t, 0.45, 0.15);
+    if (t !== f && t.state !== 'out' && t.heldBy === null && !(t.state === 'ride' && t.mount === f.id)) {
+      // Teammates can be grabbed (saves!), but an enemy in reach comes first.
+      const friend = f.team !== null && f.team !== undefined && t.team === f.team;
+      consider('fighter', t, friend && t.state !== 'hang' ? 0.1 : 0.45, 0.15);
+    }
   }
   for (const pr of sim.props) if (!pr.gone && pr.heldBy === null) consider('prop', pr, 0, pr.kind === 'plank' ? 0.5 : 0);
   return best;
@@ -330,8 +346,11 @@ function startHold(sim, f, target) {
       if (o.state === 'thrown') setTumble(o, false);
       o.state = 'normal';
     }
-    o.lastHitBy = f.id;
-    o.lastHitTick = sim.tick;
+    // Picking a teammate up isn't an attack; throwing them is.
+    if (!sim.friends(f.id, o.id)) {
+      o.lastHitBy = f.id;
+      o.lastHitTick = sim.tick;
+    }
   }
   o.flying = null;
   o.heldBy = f.id;
@@ -348,6 +367,12 @@ function startHold(sim, f, target) {
 function throwHeld(sim, f, input) {
   const o = heldObject(sim, f);
   const isFighter = f.holding.kind === 'fighter';
+  // Only bots ask for this: set a teammate down instead of flinging them.
+  if (isFighter && input.gentle && sim.friends(f.id, o.id)) {
+    releaseHold(sim, f);
+    f.grabLock = 0.8;
+    return;
+  }
   const charge = clamp(f.holdTime / C.GRAB.chargeTime, 0, 1);
   let [dx, dz] = facing(f);
   const m = Math.hypot(input.mx, input.mz);
@@ -368,6 +393,8 @@ function throwHeld(sim, f, input) {
   if (isFighter) {
     o.lastHitBy = f.id;
     o.lastHitTick = sim.tick;
+    o.thrownBy = f.id;
+    o.safeFor = 0;
     f.stats.throws++;
     if (o.state !== 'ko') {
       o.state = 'thrown';
@@ -770,6 +797,10 @@ export function updateFighter(sim, f, input) {
   f.sinceHit += DT;
   if (f.sinceHit > C.DAZE.decayDelay) f.daze = Math.max(0, f.daze - C.DAZE.decay * DT);
   probeGround(sim, f);
+  if (f.thrownBy !== null) {
+    f.safeFor = f.grounded && f.state === 'normal' && f.heldBy === null ? f.safeFor + DT : 0;
+    if (f.safeFor > 0.4) f.thrownBy = null;
+  }
   if (f.grounded && !f.holding && f.state === 'normal') f.stamina = Math.min(1, f.stamina + C.STAMINA.regen * DT);
   f.stamina = Math.max(0, f.stamina);
 

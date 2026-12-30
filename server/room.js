@@ -3,10 +3,10 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { Match } from '../src/sim/match.js';
 import { emptyInput } from '../src/sim/input.js';
-import { COLORS, SKINS, SKIN_TONES, BOT_NAMES, DIFFICULTIES, isPlayableMap } from '../src/shared/roster.js';
+import { COLORS, SKIN_TONES, BOT_NAMES, DIFFICULTIES, isPlayableMap, freeOutfit, botOutfit } from '../src/shared/roster.js';
+import { MAX_PLAYERS, TEAMS, modeById, isMode, lineup, startProblem, emptierTeam, balanceTeams } from '../src/shared/teams.js';
 import { cleanName, uniqueName, unpackInput, encodeSnapshot, SNAPSHOT_EVERY } from '../src/net/protocol.js';
 
-const SEATS = 4;
 const QUEUE_LIMIT = 8; // input frames; beyond this the client is ahead and we catch up
 const SILENT_TICKS = 30; // no input for half a second: stop walking
 const MAX_REWIND = 18; // 300 ms: the most lag punches and grabs are compensated for
@@ -21,11 +21,12 @@ export class Room {
     this.io = io;
     this.config = config;
     this.canStartMatch = canStartMatch;
-    this.seats = Array(SEATS).fill(null);
+    this.seats = Array(MAX_PLAYERS).fill(null);
     this.hostPid = null;
     this.botFill = true;
     this.difficulty = 'normal';
     this.map = 'rooftop';
+    this.mode = 'ffa';
     this.game = null;
     this.results = null;
     this.banned = new Set();
@@ -54,13 +55,14 @@ export class Room {
     if (!clean) return fail('Enter a name first.');
     if (clientId && this.banned.has(clientId)) return fail('The host removed you from this room.');
     const index = this.seats.indexOf(null);
-    if (index < 0) return fail(`Room ${this.code} is full. All ${SEATS} seats are taken.`);
+    if (index < 0) return fail(`Room ${this.code} is full. All ${MAX_PLAYERS} seats are taken.`);
     const seat = {
       pid: this.nextPid++,
       token: randomBytes(16).toString('hex'),
       clientId: typeof clientId === 'string' ? clientId.slice(0, 40) : null,
       name: uniqueName(clean, this.humans.map((s) => s.name)),
       ...this.#freeLook(null, skin, color),
+      team: emptierTeam(this.humans),
       assist: assist !== false,
       ready: false,
       ping: null,
@@ -138,15 +140,8 @@ export class Room {
     return this.humans.filter((s) => s.pid !== exceptPid);
   }
 
-  /** The requested outfit, or the nearest one nobody else is wearing. */
   #freeLook(pid, skin, color) {
-    const wantSkin = SKINS.some((s) => s.id === skin) ? skin : SKINS[0].id;
-    const wantColor = COLORS.some((c) => c.id === color) ? color : COLORS[0].id;
-    const others = this.#taken(pid);
-    const clash = (c) => others.some((s) => s.skin === wantSkin && s.color === c);
-    if (!clash(wantColor)) return { skin: wantSkin, color: wantColor };
-    const unused = COLORS.find((c) => !others.some((s) => s.color === c.id));
-    return { skin: wantSkin, color: (unused ?? COLORS.find((c) => !clash(c.id))).id };
+    return freeOutfit(this.#taken(pid), skin, color);
   }
 
   look(pid, { skin, color, assist }) {
@@ -164,12 +159,44 @@ export class Room {
     this.#changed();
   }
 
-  options(pid, { botFill, difficulty, map }) {
+  options(pid, { botFill, difficulty, map, mode }) {
     if (pid !== this.hostPid || this.game) return;
+    if (isMode(mode)) this.mode = mode;
     if (typeof botFill === 'boolean') this.botFill = botFill;
     if (isPlayableMap(map)) this.map = map;
     if (DIFFICULTIES.includes(difficulty)) this.difficulty = difficulty;
     this.#changed();
+  }
+
+  /** Move yourself, or (host) anyone, to a team. */
+  team(pid, { target = pid, team }) {
+    if (this.game) return fail('Wait until the match ends.');
+    const mode = modeById(this.mode);
+    if (!mode.teams) return fail('There are no teams in free-for-all.');
+    if (team !== 0 && team !== 1) return fail('No such team.');
+    const host = pid === this.hostPid;
+    if (target !== pid && !host) return fail('Only the host can move other players.');
+    if (!host && !mode.size) return fail('The host sets the teams in Custom Teams.');
+    const seat = this.seat(target);
+    if (!seat) return fail('That player already left.');
+    if (seat.team === team) return { ok: true };
+    const there = this.humans.filter((s) => s.team === team);
+    if (mode.size && there.length >= mode.size) {
+      if (!host) return fail(`Team ${TEAMS[team].name} is full.`);
+      // The host moving someone into a full team swaps them with its newest member.
+      there.sort((a, b) => b.order - a.order)[0].team = seat.team;
+    }
+    seat.team = team;
+    this.#changed();
+    return { ok: true };
+  }
+
+  balance(pid) {
+    if (pid !== this.hostPid) return fail('Only the host can balance teams.');
+    if (this.game) return fail('Wait until the match ends.');
+    balanceTeams(this.humans);
+    this.#changed();
+    return { ok: true };
   }
 
   kick(pid, targetPid) {
@@ -198,22 +225,25 @@ export class Room {
     if (this.game) return fail('A match is already running.');
     const humans = this.connected;
     if (!humans.some((s) => s.ready)) return fail('At least one player has to be ready.');
-    if (!this.botFill && humans.length < 2) return fail('At least 2 players are needed. Invite a friend or turn bot fill on.');
-    if (!this.canStartMatch()) return fail('The server is busy. Try again in a minute.');
+    const problem = startProblem(this.mode, this.botFill, humans);
+    if (problem) return fail(problem);
+    const plan = lineup(this.mode, this.botFill, humans);
+    if (!this.canStartMatch(plan.total)) return fail('The server is busy. Try again in a minute.');
 
+    const teams = modeById(this.mode).teams;
     const players = humans.map((s) => ({
-      name: s.name, skin: s.skin, color: s.color, hex: hexOf(s.color), tone: SKIN_TONES[0], bot: false, assist: s.assist,
+      name: s.name, skin: s.skin, color: s.color, hex: hexOf(s.color), tone: SKIN_TONES[0], team: teams ? s.team : null, bot: false, assist: s.assist,
     }));
     const slots = humans.map((s) => ({ pid: s.pid }));
     const names = players.map((p) => p.name);
-    while (this.botFill && players.length < SEATS) {
-      const free = COLORS.filter((c) => !players.some((p) => p.color === c.id));
-      const color = pick(free);
-      const name = uniqueName(pick(BOT_NAMES), names);
-      names.push(name);
-      players.push({ name, skin: pick(SKINS).id, color: color.id, hex: color.hex, tone: pick(SKIN_TONES), bot: true, difficulty: this.difficulty });
-      slots.push({ pid: null });
-    }
+    plan.bots.forEach((count, t) => {
+      for (let i = 0; i < count; i++) {
+        const name = uniqueName(pick(BOT_NAMES), names);
+        names.push(name);
+        players.push({ name, ...botOutfit(players), tone: pick(SKIN_TONES), team: teams ? t : null, bot: true, difficulty: this.difficulty });
+        slots.push({ pid: null });
+      }
+    });
     for (const s of slots) Object.assign(s, { queue: [], input: emptyInput(), ack: 0, silent: 0, view: null });
 
     const match = new Match({ players, map: this.map, seed: randomInt(1, 2 ** 30) });
@@ -234,7 +264,7 @@ export class Room {
       matchId: this.matchId,
       you: slot,
       map: g.match.map,
-      players: g.match.players.map(({ name, skin, color, hex, tone, bot }) => ({ name, skin, color, hex, tone, bot })),
+      players: g.match.players.map(({ name, skin, color, hex, tone, team, bot }) => ({ name, skin, color, hex, tone, team, bot })),
       snap: encodeSnapshot(g.tick, g.match, g.slots.map((s) => s.ack)),
     });
   }
@@ -243,7 +273,8 @@ export class Room {
   #takeOver(slot, bot) {
     const g = this.game;
     // With bot fill off only humans play: an absent player's wobbler just stands there.
-    if (bot && !this.botFill) {
+    // Teams are the exception: a bot covers, so nobody's side is left a player short.
+    if (bot && !this.botFill && !g.match.teams) {
       Object.assign(g.slots[slot], { queue: [], input: emptyInput(), view: null });
       g.match.sim.fighters[slot].viewLag = 0;
       return;
@@ -319,10 +350,11 @@ export class Room {
 
   #finish(champion) {
     const { match, slots } = this.game;
+    const rank = (i) => (i === champion ? 2 : match.side(i) === match.side(champion) ? 1 : 0);
     const rows = match.players
-      .map((p, i) => ({ i, name: p.name, hex: p.hex, wins: match.wins[i], kos: match.totals[i].kos, throws: match.totals[i].throws }))
-      .sort((a, b) => (a.i === champion ? -1 : b.i === champion ? 1 : b.wins - a.wins || b.kos - a.kos));
-    this.results = { matchId: this.matchId, champion, rows };
+      .map((p, i) => ({ i, name: p.name, hex: p.hex, team: p.team, wins: match.wins[i], kos: match.totals[i].kos, throws: match.totals[i].throws, teamkills: match.totals[i].teamkills }))
+      .sort((a, b) => rank(b.i) - rank(a.i) || b.wins - a.wins || b.kos - a.kos);
+    this.results = { matchId: this.matchId, champion, team: match.teams ? match.players[champion].team : null, rows };
     for (const s of slots) {
       const socket = s.pid === null ? null : this.seat(s.pid)?.socket;
       socket?.emit('over', this.results);
@@ -347,9 +379,10 @@ export class Room {
       botFill: this.botFill,
       difficulty: this.difficulty,
       map: this.map,
+      mode: this.mode,
       results: this.results,
       seats: this.seats.map((s) =>
-        s ? { pid: s.pid, name: s.name, skin: s.skin, color: s.color, ready: s.ready, ping: s.ping, connected: !!s.socket } : null,
+        s ? { pid: s.pid, name: s.name, skin: s.skin, color: s.color, team: s.team, ready: s.ready, ping: s.ping, connected: !!s.socket } : null,
       ),
     };
   }

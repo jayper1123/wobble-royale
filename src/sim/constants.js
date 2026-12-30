@@ -39,4 +39,4 @@ export const STAMINA = { regen: 0.42, hang: 0.19, climb: 0.22, holdFighter: 0.15
 
 export const LEDGE = { reach: 0.85, assistReach: 1.05, maxAboveFeet: 2.12, minAboveFeet: 0.3, climbTime: 0.46 };
 
-export const ROUND = { time: 90, intro: 2.4, outro: 3.2, winsNeeded: 3, maxRounds: 5 };
+export const ROUND = { time: 90, intro: 2.4, outro: 3.2, winsNeeded: 3 };

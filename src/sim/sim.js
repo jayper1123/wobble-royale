@@ -15,7 +15,7 @@ export function initPhysics() {
 }
 
 export class Sim {
-  constructor({ seed = 1, count = 4, assist = [], map = 'rooftop' } = {}) {
+  constructor({ seed = 1, count = 4, assist = [], teams = [], map = 'rooftop' } = {}) {
     this.map = mapById(map);
     this.seed = seed;
     this.rng = makeRng(seed);
@@ -28,21 +28,38 @@ export class Sim {
     this.map.build(this);
     this.props = this.map.props.map((s, i) => this.#spawnProp(s, i));
 
-    const order = [0, 1, 2, 3];
-    for (let i = order.length - 1; i > 0; i--) {
-      const j = Math.floor(this.rng() * (i + 1));
-      [order[i], order[j]] = [order[j], order[i]];
-    }
     this.fighters = [];
-    for (let i = 0; i < count; i++) {
-      const [x, z] = this.map.spawns[order[i]];
-      this.fighters.push(this.#spawnFighter(i, x, z, assist[i] ?? true));
-    }
+    const spots = this.#spawnSpots(count, teams);
+    for (let i = 0; i < count; i++) this.fighters.push(this.#spawnFighter(i, ...spots[i], assist[i] ?? true, teams[i] ?? null));
     this.world.step();
   }
 
   free() {
     this.world.free();
+  }
+
+  /** Where everyone starts: shuffled, and in team games each team on its own side. */
+  #spawnSpots(count, teams) {
+    const shuffle = (list) => {
+      for (let i = list.length - 1; i > 0; i--) {
+        const j = Math.floor(this.rng() * (i + 1));
+        [list[i], list[j]] = [list[j], list[i]];
+      }
+      return list;
+    };
+    const all = this.map.spawns;
+    // Up to four use the first four spots; bigger games use all eight.
+    if (teams[0] === undefined || teams[0] === null) return shuffle(all.slice(0, count > 4 ? all.length : 4));
+    const across = [...all].sort((a, b) => a[0] - b[0]);
+    const sides = [shuffle(across.slice(0, 4)), shuffle(across.slice(4))];
+    // A team of five or more (custom games) borrows from the other half.
+    return Array.from({ length: count }, (_, i) => sides[teams[i]].pop() ?? sides[1 - teams[i]].pop());
+  }
+
+  /** Whether two fighter ids are on the same team. */
+  friends(a, b) {
+    const team = this.fighters[a].team;
+    return a !== b && team !== null && this.fighters[b].team === team;
   }
 
   emit(type, data = {}) {
@@ -80,7 +97,7 @@ export class Sim {
     return { id, kind, def, body, collider, member: G_PROP, heldBy: null, flying: null, gone: false };
   }
 
-  #spawnFighter(i, x, z, assist) {
+  #spawnFighter(i, x, z, assist, team) {
     const body = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic().setTranslation(x, C.HALF + 0.02, z).setCanSleep(false).setCcdEnabled(true).setAngularDamping(0.6),
     );
@@ -96,6 +113,7 @@ export class Sim {
     );
     return {
       id: i,
+      team,
       body,
       collider,
       member,
@@ -114,6 +132,8 @@ export class Sim {
       stunLeft: 0,
       lastHitBy: null,
       lastHitTick: -9999,
+      thrownBy: null, // whoever last threw us, until we are safely back on our feet
+      safeFor: 0,
       holding: null,
       holdTime: 0,
       heldBy: null,
@@ -132,7 +152,7 @@ export class Sim {
       flying: null,
       emote: null,
       prev: {},
-      stats: { kos: 0, throws: 0, hits: 0, grabs: 0, climbs: 0, saves: 0 },
+      stats: { kos: 0, throws: 0, hits: 0, grabs: 0, climbs: 0, saves: 0, teamkills: 0 },
       outTick: null,
       outCause: null,
     };
@@ -195,7 +215,7 @@ export class Sim {
         releaseHold(this, t);
         t.daze += heavy ? 2.2 : 1.3;
         t.sinceHit = 0;
-        if (by !== null && by !== t.id) {
+        if (by !== null && by !== t.id && !this.friends(by, t.id)) {
           t.lastHitBy = by;
           t.lastHitTick = this.tick;
           this.fighters[by].stats.throws++;
@@ -228,12 +248,17 @@ export class Sim {
     f.emote = null;
     f.body.setEnabled(false);
     let by = null;
+    let teamkill = false;
     if (f.lastHitBy !== null && this.tick - f.lastHitTick < 7 / C.DT) {
       by = f.lastHitBy;
       this.fighters[by].stats.kos++;
+      teamkill = this.friends(by, f.id);
+      if (teamkill) this.fighters[by].stats.teamkills++;
     }
+    // Thrown out by your own side: that hands the other team the round.
+    const teamThrow = f.thrownBy !== null && this.friends(f.thrownBy, f.id);
     if (cause === 'cement') this.emit('splash', { x: p.x, y: A.MIXER.rim, z: p.z });
-    this.emit('out', { id: f.id, cause, by, x: p.x, y: p.y, z: p.z });
+    this.emit('out', { id: f.id, cause, by, teamkill, teamThrow, x: p.x, y: p.y, z: p.z });
   }
 
   /** Compact state hash, used by the determinism test (and later by netcode desync checks). */

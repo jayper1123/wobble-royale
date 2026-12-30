@@ -93,6 +93,11 @@ export const SPAWNS = [
   [-7.6, -0.6],
   [7.8, 0.7],
   [10.2, -0.7],
+  // Five to eight players. The wind blows towards -x, so nobody starts near a back edge.
+  [-9.0, -1.4],
+  [-6.3, 0.9],
+  [3.35, 0.3],
+  [12.3, 1.4],
 ];
 
 const within = (x, z, c, pad = 0) => x > c.x0 - pad && x < c.x1 + pad && Math.abs(z) < CAR_Z + pad;

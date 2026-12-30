@@ -1,7 +1,7 @@
 # Wobble Royale
 
 Wobbly humans on a rooftop, a moving train or a pirate ship, last one standing. Play solo against three bots, or
-send friends a link and fight them online: four-player free-for-all, best of 5.
+send friends a link and fight them online: up to eight players, free-for-all or teams, first to 3 round wins.
 
 ## Run it
 
@@ -25,7 +25,7 @@ To play on a phone on the same Wi-Fi, open your computer's network address
 Turn the phone sideways.
 
 ```bash
-npm test             # physics, rules, rooms and netcode tests
+npm test             # physics, rules, teams, rooms and netcode tests
 node tests/stats.mjs normal 12   # bot-only rooftop matches: round length, causes of KO
 ```
 
@@ -51,22 +51,48 @@ Pick the region closest to your players. A free service sleeps after 15 minutes
 with no traffic and takes up to about a minute to wake, so the first visit can be
 slow. Rooms live in memory: a sleep, restart or deploy closes them all.
 
-Optional environment variables: `MAX_MATCHES` (default 3), `MAX_ROOMS` (default 40).
-Run a single instance only, since rooms are not shared between instances.
+Optional environment variables: `MAX_MATCHES` (default 3), `MAX_FIGHTERS`
+(default 16, bots included), `MAX_ROOMS` (default 40). Run a single instance
+only, since rooms are not shared between instances.
+
+### What the free plan can carry
+
+Measured with the server on one 2.1 GHz core; Render gives a free service a
+tenth of a CPU and 512 MB, and its cores may be faster or slower.
+
+| Running at once | Server CPU | Snapshot | Download per player |
+| --- | --- | --- | --- |
+| one 4-player match | 7 to 8% of a core | 560 bytes | 17 KB/s |
+| one 8-player match | 8% | 724 bytes | 22 KB/s |
+| two 8-player matches | 10% | 724 bytes | 22 KB/s |
+| three 8-player matches | 12%, refused by the fighter limit | 724 bytes | 22 KB/s |
+
+Memory stayed under 400 MB. The tighter limit is **bandwidth**: Render's free
+workspace includes 5 GB a month. At the rates above that is about 8 hours of one
+match with eight people in it, or 20 hours with four. Bots cost no bandwidth.
+Past the allowance Render bills per GB if a card is on file, and otherwise stops
+the service until the next month.
 
 ## Playing online
 
 - The host picks the map in the lobby. Everyone sees the choice at once, it stays
   after a match, and the host's browser remembers it. Solo play picks it on the
   wobbler screen.
+- A room holds 8. The host picks **Free-for-all**, **2v2**, **3v3**, **4v4** or
+  **Custom Teams**; that choice, the map and bot fill are remembered in their
+  browser.
 - **Create room** gives a 4-number code like `4821` and a link (`?room=4821`).
   **Join room**, or opening the link, asks for a name.
 - The host can start once one player is ready. **Fill empty seats with bots** is
-  on by default; only the host can change it, and their choice is remembered.
-  With it off, only people play and at least 2 are needed.
-- If someone drops, their seat is held for a minute. A bot covers for them, or
-  with bot fill off their wobbler just stands there. If the host leaves, the next
-  player gets the crown.
+  on by default: free-for-all fills to 8 and team modes fill their teams. With it
+  off, only people play; every side needs at least 1.
+- **Teams:** in 2v2, 3v3 and 4v4 you can tap to join a side with an open seat.
+  The host can move anyone, and in Custom Teams only the host does. Custom allows
+  2v1, 3v1, 4v3 and so on; with bot fill on, bots even the sides up, so turn it
+  off to keep them uneven. **Auto-balance** is a button, never automatic.
+- If someone drops, their seat is held for a minute. A bot covers for them (in
+  free-for-all with bot fill off their wobbler just stands there). If the host
+  leaves, the next player gets the crown.
 - Guessing codes is limited: 5 wrong codes from one address means a wait that
   doubles each time (1 to 15 minutes), and 30 wrong codes a minute across the
   server pauses joining for everyone. Four numbers can still be guessed by a
@@ -90,7 +116,10 @@ Run a single instance only, since rooms are not shared between instances.
 
 ## Rules as built
 
-- Best of 5: first to 3 round wins, or most wins after 5 (ties go to KOs, then throws).
+- First to 3 round wins takes the match, in solo and online. There is no round limit.
+- Team games: the last team standing takes the round. Punches and bonks move a
+  teammate far less and can't knock them off a ledge. You can still grab and throw
+  each other; if your own side throws you out, the other team gets the round.
 - 90 seconds per round. On time-out the survivor closest to the centre wins.
 - Out if you fall off or go overboard. On the rooftop the cement vat and the shaft count too.
 - Dizzy (knocked-out) wobblers are lifted overhead and fly much further than awake ones.

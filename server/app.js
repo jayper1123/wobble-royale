@@ -6,6 +6,7 @@ import { initPhysics } from '../src/sim/sim.js';
 import { normalizeCode, PROTOCOL, TICK_RATE } from '../src/net/protocol.js';
 import { Room } from './room.js';
 import { isPlayableMap } from '../src/shared/roster.js';
+import { isMode } from '../src/shared/teams.js';
 import { staticFiles } from './static.js';
 import { createGuard, clientAddress } from './guard.js';
 
@@ -15,7 +16,10 @@ export const DEFAULTS = {
   emptyRoomMs: 60_000,
   idleRoomMs: 10 * 60_000,
   maxRooms: 40,
-  maxMatches: 3, // a full match measured about 3% of a fast core; the free tier has about 10%
+  // One 8-player match measured about 8% of a 2.1 GHz core, two about 10%, three about 12%,
+  // and the free tier has a tenth of a core. So: at most two full matches, or three small ones.
+  maxMatches: 3,
+  maxFighters: 16, // bots included, across all matches
   speed: 1, // tests run matches faster than real time
   // Guessing room codes: see guard.js.
   joinMisses: 5, // wrong codes from one address before it has to wait
@@ -190,11 +194,16 @@ export async function createApp(options = {}) {
       const room = new Room(newCode(), {
         io: { release },
         config,
-        canStartMatch: () => [...rooms.values()].filter((r) => r.game).length < config.maxMatches,
+        canStartMatch: (fighters) => {
+          const running = [...rooms.values()].filter((r) => r.game);
+          const busy = running.reduce((n, r) => n + r.game.match.players.length, 0);
+          return running.length < config.maxMatches && busy + fighters <= config.maxFighters;
+        },
       });
       // The host's saved choices.
       if (typeof data.botFill === 'boolean') room.botFill = data.botFill;
       if (isPlayableMap(data.map)) room.map = data.map;
+      if (isMode(data.mode)) room.mode = data.mode;
       const result = enter(room, room.join(socket, data));
       if (result.ok) rooms.set(room.code, room);
       return result;
@@ -231,6 +240,8 @@ export async function createApp(options = {}) {
     on('look', allow.action, (data) => current()?.look(socket.data.pid, data));
     on('ready', allow.action, (data) => current()?.ready(socket.data.pid, data.ready));
     on('options', allow.action, (data) => current()?.options(socket.data.pid, data));
+    on('team', allow.action, (data) => current()?.team(socket.data.pid, data));
+    on('balance', allow.action, () => current()?.balance(socket.data.pid));
     on('kick', allow.action, (data) => current()?.kick(socket.data.pid, data.pid));
     on('start', allow.action, () => {
       const result = current()?.start(socket.data.pid) ?? { ok: false, error: 'That room has closed.' };

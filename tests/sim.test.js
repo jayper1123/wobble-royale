@@ -326,8 +326,7 @@ test('bot matches finish with a champion', () => {
     let n = 0;
     while (match.phase !== 'matchEnd' && n++ < 60 * 60 * 10) match.step();
     assert.equal(match.phase, 'matchEnd');
-    assert.ok(match.history.length <= C.ROUND.maxRounds);
-    assert.ok(Math.max(...match.wins) <= C.ROUND.winsNeeded);
+    assert.equal(Math.max(...match.wins), C.ROUND.winsNeeded, 'the match only ends at three round wins');
     assert.equal(match.wins[match.champion()], Math.max(...match.wins));
   }
 });

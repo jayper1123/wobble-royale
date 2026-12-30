@@ -115,6 +115,8 @@ export class RemoteMatch {
     this.players = start.players;
     this.send = send;
     this.wins = this.players.map(() => 0);
+    this.koCounts = this.players.map(() => 0);
+    this.teams = this.players.some((p) => p.team === 0 || p.team === 1);
     this.phase = 'intro';
     this.winner = null;
     this.round = 1;
@@ -131,7 +133,7 @@ export class RemoteMatch {
     const map = mapById(this.map);
     this.sim = {
       map,
-      fighters: this.players.map((p, id) => ({ id, body: mirrorBody(), state: 'normal', yaw: 0, stamina: 1, heldBy: null, holding: null, assist: true })),
+      fighters: this.players.map((p, id) => ({ id, team: p.team ?? null, body: mirrorBody(), state: 'normal', yaw: 0, stamina: 1, heldBy: null, holding: null, assist: true })),
       props: map.props.map(([kind], id) => ({ id, kind, def: PROP_KINDS[kind], body: mirrorBody(), gone: false, heldBy: null })),
       alive() {
         return this.fighters.filter((f) => f.state !== 'out');
@@ -157,6 +159,14 @@ export class RemoteMatch {
     return Math.max(0, ROUND.time - this.roundTime);
   }
 
+  side(i) {
+    return this.teams ? this.players[i].team : i;
+  }
+
+  kos(i) {
+    return this.koCounts[i];
+  }
+
   #roundKey(s) {
     return `${s.round}.${s.attempt}`;
   }
@@ -175,7 +185,7 @@ export class RemoteMatch {
   #canPredict(s) {
     const f = s.fighters[this.me];
     if (!f) return false;
-    const driving = s.phase === 'fight' || (s.phase === 'roundEnd' && s.winner !== this.me);
+    const driving = s.phase === 'fight' || (s.phase === 'roundEnd' && this.side(s.winner) !== this.side(this.me));
     return driving && f.state === 'normal' && f.heldBy === null && !f.butt;
   }
 
@@ -261,6 +271,7 @@ export class RemoteMatch {
     this.winner = a.winner;
     this.roundTime = lerp(a.roundTime, b.roundTime, t);
     this.wins = a.wins;
+    this.koCounts = a.kos;
     sim.map.apply(sim, a.m, b.m, t, LERP);
     sim.fighters.forEach((f, i) => {
       const x = a.fighters[i];

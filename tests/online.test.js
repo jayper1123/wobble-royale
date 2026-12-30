@@ -59,16 +59,24 @@ test('create and join: codes, names, unique outfits, full room', async () => {
   const s = await server();
   const [host, b, c, d] = await party(s, 'Sam', 'sam', 'Sam', 'Ali');
   assert.match(host.code, /^\d{4}$/);
-  await until(() => host.room.seats.every(Boolean));
-  assert.deepEqual(host.room.seats.map((x) => x.name), ['Sam', 'sam 2', 'Sam 3', 'Ali']);
-  const looks = new Set(host.room.seats.map((x) => `${x.skin}.${x.color}`));
+  await until(() => host.room.seats.filter(Boolean).length === 4);
+  assert.deepEqual(host.room.seats.slice(0, 4).map((x) => x.name), ['Sam', 'sam 2', 'Sam 3', 'Ali']);
+  const worn = () => new Set(host.room.seats.filter(Boolean).map((x) => `${x.skin}.${x.color}`)).size;
+  const looks = new Set(host.room.seats.filter(Boolean).map((x) => `${x.skin}.${x.color}`));
   assert.equal(looks.size, 4, 'everyone asked for the same outfit; all got different ones');
   assert.equal(host.room.host, host.pid);
 
   // Asking for a taken outfit does not produce a clash.
   d.socket.emit('look', { skin: host.room.seats[0].skin, color: host.room.seats[0].color }, () => {});
   await sleep(80);
-  assert.equal(new Set(host.room.seats.map((x) => `${x.skin}.${x.color}`)).size, 4);
+  assert.equal(worn(), 4);
+
+  for (const name of ['E', 'F', 'G', 'H']) {
+    const c = await s.client();
+    assert.ok((await s.enter(c, 'join', { name, code: host.code })).ok);
+  }
+  await until(() => host.room.seats.every(Boolean));
+  assert.equal(worn(), 8, 'eight players all asked for the same outfit');
 
   const extra = await s.client();
   assert.match((await s.enter(extra, 'join', { name: 'Eve', code: host.code })).error, /full/);
@@ -127,20 +135,18 @@ test('the server moves a fighter from its owner input and confirms it', async ()
   await s.close();
 });
 
-test('a full best-of-5 finishes, returns to the lobby, and can be replayed', async () => {
+test('a full first-to-3 match finishes, returns to the lobby, and can be replayed', async () => {
   const s = await server({ speed: 30 });
   const [host, guest] = await party(s, 'Host', 'Guest');
   await host.ask('ready', { ready: true });
   await host.ask('start');
   await until(() => host.over && guest.over, 40_000);
   assert.deepEqual(host.over, guest.over);
-  assert.equal(host.over.rows.length, 4);
-  const wins = host.over.rows.reduce((n, r) => n + r.wins, 0);
-  assert.ok(wins >= 3 && wins <= 5);
-  assert.ok(Math.max(...host.over.rows.map((r) => r.wins)) >= 2);
+  assert.equal(host.over.rows.length, 8);
+  assert.equal(Math.max(...host.over.rows.map((r) => r.wins)), 3, 'first to 3 round wins');
   await until(() => host.room.phase === 'lobby');
   assert.ok(host.room.seats.filter(Boolean).every((x) => !x.ready), 'ready states reset');
-  assert.equal(host.room.results.rows.length, 4);
+  assert.equal(host.room.results.rows.length, 8);
   assert.ok(host.events.some((e) => e.type === 'roundEnd'));
   assert.ok(host.events.some((e) => e.type === 'out'));
   await guest.ask('ready', { ready: true });

@@ -44,6 +44,11 @@ export const SPAWNS = [
   [0.2, -3.4],
   [1.4, 1.6],
   [6.8, 0.8],
+  // five to eight players
+  [-8.6, -1.2],
+  [-3.2, 5.2],
+  [4.4, 3.2],
+  [8.4, -2.8],
 ];
 
 export const PROP_KINDS = {

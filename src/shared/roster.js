@@ -24,6 +24,28 @@ export const SKINS = [
 ];
 export const LOCKED_SKINS = ['Snowboarder'];
 
+/** The outfit asked for, or the nearest one that nobody in `others` is wearing. */
+export function freeOutfit(others, skin, color) {
+  const clash = (s, c) => others.some((o) => o.skin === s && o.color === c);
+  const wantSkin = SKINS.some((s) => s.id === skin) ? skin : SKINS[0].id;
+  const wantColor = COLORS.some((c) => c.id === color) ? color : COLORS[0].id;
+  if (!clash(wantSkin, wantColor)) return { skin: wantSkin, color: wantColor };
+  // Same skin in a colour nobody has, then one not yet worn with this skin.
+  const spare = COLORS.find((c) => !others.some((o) => o.color === c.id)) ?? COLORS.find((c) => !clash(wantSkin, c.id));
+  if (spare) return { skin: wantSkin, color: spare.id };
+  return { skin: SKINS.find((s) => !clash(s.id, wantColor)).id, color: wantColor };
+}
+
+/** A bot's outfit: one of the least-worn colours, in a skin nobody else wears in it. */
+export function botOutfit(others) {
+  const pick = (list) => list[Math.floor(Math.random() * list.length)];
+  const worn = (id) => others.filter((o) => o.color === id).length;
+  const fewest = Math.min(...COLORS.map((c) => worn(c.id)));
+  const color = pick(COLORS.filter((c) => worn(c.id) === fewest));
+  const skin = pick(SKINS.filter((s) => !others.some((o) => o.skin === s.id && o.color === color.id)));
+  return { skin: skin.id, color: color.id, hex: color.hex };
+}
+
 export const BOT_NAMES = ['Gary', 'Brenda', 'Dave', 'Noodle', 'Pat', 'Mo', 'Biscuit', 'Lou', 'Tina', 'Chuck'];
 export const DIFFICULTIES = ['easy', 'normal', 'hard'];
 

@@ -1,10 +1,11 @@
 // Wire format shared by client and server. No DOM, no three.js, no Node APIs.
 import { emptyInput } from '../sim/input.js';
 import { MAPS } from '../shared/roster.js';
+import { MAX_PLAYERS } from '../shared/teams.js';
 import { mapById } from '../sim/maps/index.js';
 
 /** Bumped whenever messages change shape, so a tab from before an update says so. */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 export const TICK_RATE = 60;
 export const SNAPSHOT_EVERY = 2; // ticks, so 30 snapshots a second
 export const INPUT_BATCH = 2; // input frames per message
@@ -122,6 +123,7 @@ export function encodeSnapshot(tick, match, acks) {
   for (let i = 0; i < nf; i++) {
     const f = sim.fighters[i];
     w.u8(match.wins[i]);
+    w.u8(u8(match.kos(i)));
     w.u32(acks[i] ?? 0);
     w.vec(f.body.translation());
     w.vec(f.body.linvel());
@@ -132,7 +134,7 @@ export function encodeSnapshot(tick, match, acks) {
     w.u8(u8(f.stamina * 255));
     w.u8(u8(f.airTime * 100));
     w.i8(f.heldBy ?? -1);
-    w.i8(f.holding ? (f.holding.kind === 'fighter' ? f.holding.id : 4 + f.holding.id) : -1);
+    w.i8(f.holding ? (f.holding.kind === 'fighter' ? f.holding.id : MAX_PLAYERS + f.holding.id) : -1);
     w.i8(f.punch ? f.punch.hand : -1);
     w.u8(f.punch ? u8(f.punch.t * 100) : 0);
     w.u8(f.butt ? u8(Math.min(f.butt.t * 100, 254)) : 255);
@@ -161,11 +163,13 @@ export function decodeSnapshot(data) {
   const np = r.u8();
   s.m = mapById(s.map).read(r);
   s.wins = [];
+  s.kos = [];
   s.acks = [];
   s.fighters = [];
   s.props = [];
   for (let i = 0; i < nf; i++) {
     s.wins.push(r.u8());
+    s.kos.push(r.u8());
     s.acks.push(r.u32());
     const f = { p: r.vec(), v: r.vec(), q: r.quat(), yaw: r.i16() / 10000, state: STATES[r.u8()] };
     const flags = r.u8();
@@ -178,7 +182,7 @@ export function decodeSnapshot(data) {
     const heldBy = r.i8();
     f.heldBy = heldBy < 0 ? null : heldBy;
     const held = r.i8();
-    f.holding = held < 0 ? null : held < 4 ? { kind: 'fighter', id: held } : { kind: 'prop', id: held - 4 };
+    f.holding = held < 0 ? null : held < MAX_PLAYERS ? { kind: 'fighter', id: held } : { kind: 'prop', id: held - MAX_PLAYERS };
     const hand = r.i8();
     const pt = r.u8() / 100;
     f.punch = hand < 0 ? null : { hand, t: pt };
