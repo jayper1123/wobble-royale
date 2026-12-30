@@ -52,6 +52,23 @@ export class UI {
       document.activeElement?.blur(); // close the phone keyboard
       this.a.submit(e.target.dataset.mode, data);
     });
+    root.addEventListener('input', (e) => {
+      if (e.target.name !== 'code') return;
+      const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+      if (digits !== e.target.value) e.target.value = digits;
+      // The iPhone number pad has no Go key and hides the button: put it away when done.
+      if (this.touch && digits.length === 4 && e.target.form.elements.name.value.trim()) e.target.blur();
+    });
+    root.addEventListener('keydown', (e) => {
+      const code = e.target.form?.elements.code;
+      if (e.key !== 'Enter' || e.target.name !== 'name' || !code || code.value) return;
+      e.preventDefault(); // "next" on the name field moves on to the code
+      code.focus();
+    });
+    // iOS can leave the page shifted after the keyboard closes.
+    root.addEventListener('focusout', () =>
+      setTimeout(() => !(document.activeElement instanceof HTMLInputElement) && window.scrollTo(0, 0), 60),
+    );
   }
 
   #act(act, value) {
@@ -169,7 +186,7 @@ export class UI {
         <form class="panel narrow" data-mode="${mode}" novalidate>
           <h2>${join ? 'Join a room' : 'Create a room'}</h2>
           <label>Your name<input name="name" maxlength="12" autocomplete="nickname" enterkeyhint="${join ? 'next' : 'go'}" value="${esc(name)}"></label>
-          ${join ? `<label>Room code<input name="code" maxlength="9" placeholder="WOB-1234" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" value="${esc(code ?? '')}"></label>` : ''}
+          ${join ? `<label>Room code (4 numbers)<input name="code" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="1234" autocomplete="off" spellcheck="false" enterkeyhint="go" value="${esc(code ?? '')}"></label>` : ''}
           <p class="error" role="alert" hidden></p>
           <button class="btn big" type="submit">${join ? 'Join room' : 'Create room'}</button>
           <button class="btn" type="button" data-act="home">Back</button>
@@ -216,7 +233,7 @@ export class UI {
 
     let status = message;
     if (!status && running) status = "A match is being played. You're in the next one.";
-    else if (!status && needFriend) status = host ? 'Invite a friend, or turn bot fill on.' : 'Waiting for more players.';
+    else if (!status && needFriend) status = host ? 'At least 2 players are needed. Invite a friend or turn bot fill on.' : 'At least 2 players are needed. Waiting for more.';
     else if (!status && !readyCount) status = 'Press Ready when you are set.';
     else if (!status) status = host ? `${readyCount} of ${humans.length} ready.` : 'Waiting for the host to start.';
 
@@ -237,6 +254,12 @@ export class UI {
         ${navigator.share ? '<button class="chip" data-act="share">Share</button>' : ''}
       </div>
       <ol class="seats">${room.seats.map(seat).join('')}</ol>
+      <div class="fill" role="group" aria-label="Fill empty seats with bots">
+        <span>Fill empty seats with bots${host ? '' : `<small>${room.botFill ? `${cap(room.difficulty)} bots. ` : ''}Only the host can change this.</small>`}</span>
+        <div class="onoff">${[true, false]
+          .map((v) => `<button class="chip ${room.botFill === v ? 'on' : ''}" data-act="botFill" data-value="${v ? 'on' : 'off'}" aria-pressed="${room.botFill === v}" ${running || !host ? 'disabled' : ''}>${v ? 'On' : 'Off'}</button>`)
+          .join('')}</div>
+      </div>
       ${last}
       <p class="status" role="status">${esc(status)}</p>
       <div class="row actions">
@@ -255,10 +278,9 @@ export class UI {
         return `<button style="--c:${c.hex}" class="${c.id === me.color ? 'on' : ''}" data-act="lobbyColor" data-value="${c.id}" aria-label="${c.id}${taken ? ', taken' : ''}" ${running || taken ? 'disabled' : ''}></button>`;
       }).join('')}</div>
       ${
-        host
-          ? `<button class="toggle" data-act="botFill" role="switch" aria-checked="${room.botFill}" ${running ? 'disabled' : ''}><span>Bots fill empty seats</span><i></i></button>
-        <div class="row seg"><span>Bots</span>${DIFFICULTIES.map((d) => `<button class="chip ${room.difficulty === d ? 'on' : ''}" data-act="difficulty" data-value="${d}" ${running ? 'disabled' : ''}>${cap(d)}</button>`).join('')}</div>`
-          : `<p class="note">Bot fill is ${room.botFill ? `on (${room.difficulty})` : 'off'}. The host sets this.</p>`
+        host && room.botFill
+          ? `<div class="row seg"><span>Bots</span>${DIFFICULTIES.map((d) => `<button class="chip ${room.difficulty === d ? 'on' : ''}" data-act="difficulty" data-value="${d}" ${running ? 'disabled' : ''}>${cap(d)}</button>`).join('')}</div>`
+          : ''
       }
     </div></section>`);
     const scroll = this.screen?.classList.contains('lobby') ? this.screen.querySelector('.panel').scrollTop : 0;

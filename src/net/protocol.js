@@ -31,10 +31,10 @@ export function uniqueName(name, taken) {
   }
 }
 
-/** Accepts "WOB-4821", "wob4821" or just "4821". Returns null if it isn't a code. */
+/** A room code is exactly four digits, "0000" to "9999". Returns null for anything else. */
 export function normalizeCode(raw) {
-  const m = /^(?:WOB)?[\s-]*(\d{4})$/.exec(String(raw ?? '').trim().toUpperCase());
-  return m ? `WOB-${m[1]}` : null;
+  const s = String(raw ?? '').trim();
+  return /^\d{4}$/.test(s) ? s : null;
 }
 
 // ---------------------------------------------------------------- input frames

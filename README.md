@@ -56,12 +56,18 @@ Run a single instance only, since rooms are not shared between instances.
 
 ## Playing online
 
-- **Create room** gives a code like `WOB-4821` and a link. **Join room**, or opening
-  the link, asks for a name.
-- The host can start once one player is ready. Bots fill empty seats unless the
-  host turns that off, and then 2 to 4 people play.
-- If someone drops, a bot takes over until they return (their seat is held for a
-  minute). If the host leaves, the next player gets the crown.
+- **Create room** gives a 4-number code like `4821` and a link (`?room=4821`).
+  **Join room**, or opening the link, asks for a name.
+- The host can start once one player is ready. **Fill empty seats with bots** is
+  on by default; only the host can change it, and their choice is remembered.
+  With it off, only people play and at least 2 are needed.
+- If someone drops, their seat is held for a minute. A bot covers for them, or
+  with bot fill off their wobbler just stands there. If the host leaves, the next
+  player gets the crown.
+- Guessing codes is limited: 5 wrong codes from one address means a wait that
+  doubles each time (1 to 15 minutes), and 30 wrong codes a minute across the
+  server pauses joining for everyone. Four numbers can still be guessed by a
+  determined stranger; the host can remove them.
 - Joining during a match puts you in the lobby for the next one.
 - The server closes empty rooms after a minute and idle lobbies after 10 minutes.
 

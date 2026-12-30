@@ -53,7 +53,7 @@ export class Room {
     if (!clean) return fail('Enter a name first.');
     if (clientId && this.banned.has(clientId)) return fail('The host removed you from this room.');
     const index = this.seats.indexOf(null);
-    if (index < 0) return fail('That room is full.');
+    if (index < 0) return fail(`Room ${this.code} is full. All ${SEATS} seats are taken.`);
     const seat = {
       pid: this.nextPid++,
       token: randomBytes(16).toString('hex'),
@@ -71,6 +71,10 @@ export class Room {
     this.hostPid ??= seat.pid;
     this.#changed(socket);
     return { ok: true, code: this.code, pid: seat.pid, token: seat.token, room: this.state() };
+  }
+
+  holds(token) {
+    return this.humans.some((s) => s.token === token);
   }
 
   /** Same player coming back after a dropped connection or a reload. */
@@ -192,7 +196,7 @@ export class Room {
     if (this.game) return fail('A match is already running.');
     const humans = this.connected;
     if (!humans.some((s) => s.ready)) return fail('At least one player has to be ready.');
-    if (!this.botFill && humans.length < 2) return fail('Invite a friend, or turn bot fill on.');
+    if (!this.botFill && humans.length < 2) return fail('At least 2 players are needed. Invite a friend or turn bot fill on.');
     if (!this.canStartMatch()) return fail('The server is busy. Try again in a minute.');
 
     const players = humans.map((s) => ({
@@ -232,8 +236,15 @@ export class Room {
     });
   }
 
+  /** Hand a fighter to a bot, or back to its player. */
   #takeOver(slot, bot) {
     const g = this.game;
+    // With bot fill off only humans play: an absent player's wobbler just stands there.
+    if (bot && !this.botFill) {
+      Object.assign(g.slots[slot], { queue: [], input: emptyInput(), view: null });
+      g.match.sim.fighters[slot].viewLag = 0;
+      return;
+    }
     if (g.match.players[slot].bot === bot) return;
     g.match.setBot(slot, bot, this.difficulty);
     Object.assign(g.slots[slot], { queue: [], input: emptyInput(), ack: 0, silent: 0, view: null });

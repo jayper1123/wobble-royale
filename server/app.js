@@ -6,6 +6,7 @@ import { initPhysics } from '../src/sim/sim.js';
 import { normalizeCode, TICK_RATE } from '../src/net/protocol.js';
 import { Room } from './room.js';
 import { staticFiles } from './static.js';
+import { createGuard, clientAddress } from './guard.js';
 
 export const DEFAULTS = {
   seatGraceMs: 60_000, // a dropped player can come back within this
@@ -15,7 +16,27 @@ export const DEFAULTS = {
   maxRooms: 40,
   maxMatches: 3, // a full match measured about 3% of a fast core; the free tier has about 10%
   speed: 1, // tests run matches faster than real time
+  // Guessing room codes: see guard.js.
+  joinMisses: 5, // wrong codes from one address before it has to wait
+  joinWindowMs: 10 * 60_000,
+  joinBlockMs: 60_000, // first wait; doubles each time
+  joinMaxBlockMs: 15 * 60_000,
+  serverMisses: 30, // wrong codes from everyone together
+  serverWindowMs: 60_000,
+  closedCodeMs: 30 * 60_000, // how long a closed room's code is remembered and not reused
+  trustProxy: !!process.env.RENDER, // Render sets RENDER=true; its proxy tells us the client address
 };
+
+const CLOSED_KEPT = 500;
+
+/** "45 seconds" or "4 minutes". */
+const span = (seconds) => (seconds < 90 ? `${seconds} seconds` : `${Math.ceil(seconds / 60)} minutes`);
+const tooMany = ({ seconds, everyone }) => ({
+  ok: false,
+  error: everyone
+    ? `Too many wrong codes are being tried on this server. Try again in ${span(seconds)}.`
+    : `Too many wrong codes. Try again in ${span(seconds)}.`,
+});
 
 /** Allows `max` calls per `ms` for one socket. */
 function limiter(max, ms) {
@@ -35,6 +56,9 @@ export async function createApp(options = {}) {
   const config = { ...DEFAULTS, ...options };
   await initPhysics();
   const rooms = new Map();
+  const closed = new Map(); // code -> when its room closed
+  const guard = createGuard(config);
+  let addressLogged = false;
 
   const serve = staticFiles(options.dist);
   const http = createServer((req, res) => {
@@ -60,12 +84,16 @@ export async function createApp(options = {}) {
     }
     room.dispose();
     rooms.delete(room.code);
+    closed.delete(room.code);
+    closed.set(room.code, Date.now());
+    if (closed.size > CLOSED_KEPT) closed.delete(closed.keys().next().value);
   };
 
+  // Four digits, never one in use, and not one an old invite link still points at.
   const newCode = () => {
     for (;;) {
-      const code = `WOB-${randomInt(1000, 10000)}`;
-      if (!rooms.has(code)) return code;
+      const code = String(randomInt(10_000)).padStart(4, '0');
+      if (!rooms.has(code) && !closed.has(code)) return code;
     }
   };
 
@@ -112,6 +140,13 @@ export async function createApp(options = {}) {
   io.on('connection', (socket) => {
     const allow = { input: limiter(150, 1000), action: limiter(30, 2000), room: limiter(8, 10_000) };
     const current = () => rooms.get(socket.data.code);
+    const address = clientAddress(socket.handshake, config.trustProxy);
+    if (config.trustProxy && !addressLogged) {
+      addressLogged = true;
+      // Header names only, so a deploy can be checked without logging anyone's address.
+      const used = ['cf-connecting-ip', 'true-client-ip', 'x-forwarded-for'].find((h) => socket.handshake.headers[h]);
+      console.log(`join limit: client address taken from ${used ?? 'the socket'}`);
+    }
 
     const leave = () => {
       const room = current();
@@ -152,19 +187,35 @@ export async function createApp(options = {}) {
         config,
         canStartMatch: () => [...rooms.values()].filter((r) => r.game).length < config.maxMatches,
       });
+      if (typeof data.botFill === 'boolean') room.botFill = data.botFill; // the host's saved choice
       const result = enter(room, room.join(socket, data));
       if (result.ok) rooms.set(room.code, room);
       return result;
     });
     on('join', allow.room, (data) => {
+      const code = normalizeCode(data.code);
+      if (!code) return { ok: false, error: 'Enter the 4-number room code.' };
+      const blocked = guard.wait(address);
+      if (blocked) return tooMany(blocked);
       leave();
-      const room = rooms.get(normalizeCode(data.code));
-      if (!room) return { ok: false, error: 'No room has that code. Check it with your host.' };
+      const room = rooms.get(code);
+      if (!room) {
+        const now = guard.miss(address);
+        if (now) return tooMany(now);
+        return {
+          ok: false,
+          error: closed.has(code)
+            ? `Room ${code} has closed. Ask your host for a new code.`
+            : `No room has code ${code}. Check the numbers with your host.`,
+        };
+      }
       return enter(room, room.join(socket, data));
     });
     on('resume', allow.room, (data) => {
       const room = rooms.get(normalizeCode(data.code));
-      if (!room) return { ok: false, error: 'That room has closed.' };
+      // A wrong code and a wrong seat token look the same and change nothing,
+      // so this can't be used to find rooms around the join limit.
+      if (!room?.holds(data.token)) return { ok: false, error: 'That room has closed.' };
       if (current() && current() !== room) leave();
       return enter(room, room.resume(socket, data.token));
     });
@@ -199,6 +250,8 @@ export async function createApp(options = {}) {
   let beat = 0;
   const janitor = setInterval(() => {
     beat++;
+    guard.sweep();
+    for (const [code, at] of closed) if (Date.now() - at > config.closedCodeMs) closed.delete(code);
     for (const room of rooms.values()) {
       const reason = room.sweep();
       if (reason) close(room, reason);

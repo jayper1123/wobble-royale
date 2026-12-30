@@ -19,7 +19,7 @@ import { AudioEngine } from './audio/audio.js';
 import { Input } from './input/input.js';
 import { UI } from './ui/ui.js';
 
-const DEFAULTS = { shake: true, sound: true, music: true, muted: false, assist: true, quality: 'auto', difficulty: 'normal', skin: 'construction', color: 'red', name: '' };
+const DEFAULTS = { shake: true, sound: true, music: true, muted: false, assist: true, quality: 'auto', difficulty: 'normal', botFill: true, skin: 'construction', color: 'red', name: '' };
 const SHOWCASE = new THREE.Vector3(0.4, HALF, 5.6);
 const OUT_WORDS = { fall: 'BYE BYE!', cement: 'SPLOOSH!', shaft: 'GOING DOWN!', crane: 'CRANE FAIL!' };
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -82,14 +82,18 @@ export class Game {
     });
 
     // Read the invite code first: going home tidies ?room= out of the address bar.
-    const code = normalizeCode(new URLSearchParams(location.search).get('room'));
+    const invite = new URLSearchParams(location.search).get('room');
+    const code = normalizeCode(invite);
     this.goHome(true);
     this.last = performance.now();
     this.renderer = this.stage.renderer;
     this.renderer.setAnimationLoop((t) => this.#frame(t));
 
     // An invite link goes straight to joining that room.
-    if (code) {
+    if (invite !== null && !code) {
+      this.openRoomForm('join');
+      this.ui.formError("That link doesn't have a 4-number room code. Type the code from your host.");
+    } else if (code) {
       this.openRoomForm('join', code);
       const saved = savedSeat();
       if (saved?.code === code) {
@@ -124,7 +128,11 @@ export class Game {
       },
       kick: (pid) => this.session?.request('kick', { pid: Number(pid) }),
       leave: () => this.goHome(),
-      botFill: () => this.session?.request('options', { botFill: !this.room.botFill }),
+      botFill: (value) => {
+        const botFill = value === 'on';
+        this.#set('botFill', botFill); // remembered for the next room we create
+        this.session?.request('options', { botFill });
+      },
       difficulty: (difficulty) => this.session?.request('options', { difficulty }),
       lobbySkin: (skin) => this.#look({ skin }),
       lobbyColor: (color) => this.#look({ color }),
@@ -225,14 +233,14 @@ export class Game {
     const name = cleanName(data.name);
     if (!name) return this.ui.formError('Enter a name first.');
     const code = mode === 'join' ? normalizeCode(data.code) : null;
-    if (mode === 'join' && !code) return this.ui.formError('Room codes look like WOB-4821.');
+    if (mode === 'join' && !code) return this.ui.formError('Enter the 4-number room code.');
     this.ui.formError('');
     this.ui.formBusy(true);
     this.#set('name', name);
     const { skin, color, assist } = this.settings;
     const me = { name, skin, color, assist };
     this.#connect(async (session) => {
-      const r = mode === 'join' ? await session.join({ ...me, code }) : await session.create(me);
+      const r = mode === 'join' ? await session.join({ ...me, code }) : await session.create({ ...me, botFill: this.settings.botFill });
       if (!r.ok && this.session === session) {
         this.ui.formBusy(false);
         this.ui.formError(r.error);
@@ -284,7 +292,7 @@ export class Game {
         const inMatch = this.online;
         this.ui.waiting(
           inMatch ? 'Reconnecting...' : 'Waking up the wobblers...',
-          inMatch ? 'A bot is covering for you.' : s < 8 ? '' : `Still trying (${s}s). A sleeping server can take about a minute.`,
+          inMatch ? (this.room?.botFill ? 'A bot is covering for you.' : 'Your seat is being held.') : s < 8 ? '' : `Still trying (${s}s). A sleeping server can take about a minute.`,
         );
       };
       show();

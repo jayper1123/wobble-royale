@@ -173,6 +173,12 @@ input:focus-visible { outline: 4px solid var(--sky); outline-offset: 1px; }
 .state { font-size: 12px; min-width: 62px; text-align: right; color: #6d688c; }
 .state.ok { color: #137a42; }
 .status { text-align: center; }
+.fill { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--mist); border-radius: 12px; padding: 6px 10px; line-height: 1.2; }
+.fill small { display: block; color: #6d688c; font-size: 11px; }
+.onoff { display: flex; gap: 4px; flex: none; }
+.onoff .chip { min-width: 52px; min-height: 36px; font-family: 'Lilita One', sans-serif; font-weight: 400; background: var(--paper); }
+.onoff .chip.on { background: var(--sun); }
+.onoff .chip.on:disabled { opacity: 1; }
 .last { text-align: center; font: 400 17px 'Lilita One', sans-serif; margin-bottom: -8px; }
 .btn.on { background: #7fe3a5; }
 .btn:disabled, .card:disabled, .chip:disabled, .toggle:disabled { opacity: 0.45; cursor: default; }
@@ -194,6 +200,8 @@ input:focus-visible { outline: 4px solid var(--sky); outline-offset: 1px; }
   .seats li { min-height: 34px; border-width: 2px 2px 2px 8px; }
   .seats .who b { font-size: 15px; }
   .seats .who small { display: none; }
+  .fill { padding: 3px 8px; font-size: 13px; }
+  .onoff .chip { min-height: 30px; padding: 3px 10px; }
 }
 
 /* Only if the page got zoomed anyway: allow the pinch that gets back out. */

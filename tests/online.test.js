@@ -3,6 +3,7 @@ import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { io } from 'socket.io-client';
 import { createApp } from '../server/app.js';
+import { clientAddress } from '../server/guard.js';
 import { RemoteMatch } from '../src/net/remoteMatch.js';
 import { cleanName, uniqueName, normalizeCode, packInput, unpackInput, decodeSnapshot, encodeSnapshot } from '../src/net/protocol.js';
 import { emptyInput } from '../src/sim/input.js';
@@ -86,8 +87,9 @@ test('names, codes and input frames survive the wire', () => {
   assert.equal(cleanName('   '), '');
   assert.equal(uniqueName('Sam', ['sam', 'Sam 2']), 'Sam 3');
   assert.ok([...uniqueName('abcdefghijkl', ['abcdefghijkl'])].length <= 12);
-  for (const raw of ['WOB-4821', 'wob4821', ' 4821 ']) assert.equal(normalizeCode(raw), 'WOB-4821');
-  assert.equal(normalizeCode('WOB-48'), null);
+  for (const raw of ['4821', ' 4821 ', 4821]) assert.equal(normalizeCode(raw), '4821');
+  assert.equal(normalizeCode('0007'), '0007');
+  for (const bad of ['482', '48211', 'WOB-4821', '48a1', '48 21', '', undefined]) assert.equal(normalizeCode(bad), null);
   const f = { ...emptyInput(), mx: -0.5, mz: 1, jump: true, grab: true, emote: 3 };
   assert.deepEqual(unpackInput(packInput(f)), f);
   assert.deepEqual(unpackInput('junk'), emptyInput());
@@ -124,7 +126,7 @@ test('health route answers, and unknown paths do not escape dist/', async () => 
 test('create and join: codes, names, unique outfits, full room', async () => {
   const s = await server();
   const [host, b, c, d] = await party(s, 'Sam', 'sam', 'Sam', 'Ali');
-  assert.match(host.code, /^WOB-\d{4}$/);
+  assert.match(host.code, /^\d{4}$/);
   await until(() => host.room.seats.every(Boolean));
   assert.deepEqual(host.room.seats.map((x) => x.name), ['Sam', 'sam 2', 'Sam 3', 'Ali']);
   const looks = new Set(host.room.seats.map((x) => `${x.skin}.${x.color}`));
@@ -138,7 +140,9 @@ test('create and join: codes, names, unique outfits, full room', async () => {
 
   const extra = await s.client();
   assert.match((await s.enter(extra, 'join', { name: 'Eve', code: host.code })).error, /full/);
-  assert.match((await s.enter(extra, 'join', { name: 'Eve', code: 'WOB-0000' })).error, /No room/);
+  const unused = host.code === '0000' ? '0001' : '0000';
+  assert.match((await s.enter(extra, 'join', { name: 'Eve', code: unused })).error, /No room has code/);
+  assert.match((await s.enter(extra, 'join', { name: 'Eve', code: '12' })).error, /4-number/);
   assert.match((await s.enter(extra, 'create', { name: ' <> ' })).error, /name/);
   await s.close();
 });
@@ -149,7 +153,7 @@ test('start rules and bot fill', async () => {
   assert.match((await host.ask('start')).error, /ready/);
   await host.ask('options', { botFill: false });
   await host.ask('ready', { ready: true });
-  assert.match((await host.ask('start')).error, /friend/);
+  assert.match((await host.ask('start')).error, /At least 2 players/);
   const guest = await s.client();
   await s.enter(guest, 'join', { name: 'Guest', code: host.code });
   assert.match((await guest.ask('start')).error, /host/);
@@ -370,5 +374,114 @@ test('a second connection with the same seat token takes over, and the first is 
   await sleep(80);
   assert.equal(s.app.rooms.get(host.code).connected.length, 1);
   assert.equal((await copy.ask('resume', { code: host.code, token: 'wrong' })).ok, false);
+  await s.close();
+});
+
+/** A code no room has. */
+const wrong = (s, i) => {
+  let n = i;
+  while (s.app.rooms.has(String(n).padStart(4, '0'))) n++;
+  return String(n).padStart(4, '0');
+};
+
+test('guessing codes is slowed, then blocked, even with the right code', async () => {
+  const s = await server({ joinBlockMs: 400, joinMaxBlockMs: 2000, serverMisses: 1000 });
+  const [host] = await party(s, 'Host');
+  const guess = async (code) => {
+    const c = await s.client(); // a new socket each time: reconnecting must not reset anything
+    return s.enter(c, 'join', { name: 'Guess', code });
+  };
+  for (let i = 0; i < 4; i++) assert.match((await guess(wrong(s, i))).error, /No room/);
+  assert.match((await guess(wrong(s, 4))).error, /Too many wrong codes/);
+  assert.match((await guess(host.code)).error, /Too many wrong codes/, 'a blocked address learns nothing');
+  await sleep(450);
+  assert.equal((await guess(host.code)).ok, true);
+  // The second block lasts twice as long, and joining successfully did not reset it.
+  for (let i = 0; i < 5; i++) await guess(wrong(s, 10 + i));
+  await sleep(450);
+  assert.match((await guess(host.code)).error, /Too many/);
+  await sleep(450);
+  assert.equal((await guess(host.code)).ok, true);
+  await s.close();
+});
+
+test('a server-wide cap holds when the address keeps changing', async () => {
+  const s = await server({ trustProxy: true, serverMisses: 8, serverWindowMs: 500 });
+  const [host] = await party(s, 'Host');
+  const from = async (ip, code) => {
+    const socket = io(s.url, { transports: ['websocket'], forceNew: true, reconnection: false, extraHeaders: { 'cf-connecting-ip': ip } });
+    await new Promise((resolve) => socket.once('connect', resolve));
+    const r = await socket.timeout(3000).emitWithAck('join', { name: 'Guess', code });
+    socket.close();
+    return r;
+  };
+  for (let i = 0; i < 8; i++) await from(`10.0.0.${i}`, wrong(s, i));
+  assert.match((await from('10.0.1.1', host.code)).error, /on this server/);
+  await sleep(550);
+  assert.equal((await from('10.0.1.2', host.code)).ok, true);
+  await s.close();
+});
+
+test('client address: proxy headers only count behind a proxy', () => {
+  const handshake = { address: '::ffff:10.1.1.1', headers: { 'cf-connecting-ip': '203.0.113.9', 'x-forwarded-for': '6.6.6.6, 10.0.0.1' } };
+  assert.equal(clientAddress(handshake, false), '::ffff:10.1.1.1');
+  assert.equal(clientAddress(handshake, true), '203.0.113.9');
+  assert.equal(clientAddress({ address: '::1', headers: {} }, true), '0:0:0:0');
+  const six = (ip) => clientAddress({ address: ip, headers: {} }, false);
+  assert.equal(six('2001:db8:1:2::5'), six('2001:0db8:0001:0002:aaaa::1'));
+  assert.notEqual(six('2001:db8:1:2::5'), six('2001:db8:1:3::5'));
+});
+
+test('a closed room is reported as closed, and resume cannot probe for rooms', async () => {
+  const s = await server();
+  const [gone] = await party(s, 'Gone');
+  await gone.ask('leave');
+  const late = await s.client();
+  assert.match((await s.enter(late, 'join', { name: 'Late', code: gone.code })).error, /has closed/);
+
+  const [host] = await party(s, 'Host');
+  const [other] = await party(s, 'Other');
+  const real = await other.ask('resume', { code: host.code, token: 'nope' });
+  const fake = await other.ask('resume', { code: wrong(s, 0), token: 'nope' });
+  assert.deepEqual(real, fake);
+  assert.ok(s.app.rooms.has(other.code), 'a failed resume leaves you where you were');
+  await s.close();
+});
+
+test('bot fill: the saved choice applies, and off means humans only', async () => {
+  const s = await server();
+  const host = await s.client();
+  await s.enter(host, 'create', { name: 'Host', botFill: false });
+  assert.equal(host.room.botFill, false);
+  const guests = [];
+  for (const name of ['Bea', 'Cy']) {
+    const c = await s.client();
+    await s.enter(c, 'join', { name, code: host.code });
+    guests.push(c);
+  }
+  // Guests see the setting but cannot change it.
+  await guests[0].ask('options', { botFill: true });
+  assert.equal(s.app.rooms.get(host.code).botFill, false);
+  await host.ask('ready', { ready: true });
+  assert.equal((await host.ask('start')).ok, true);
+  await until(() => host.starts.length);
+  assert.equal(host.starts[0].players.length, 3);
+  // Someone dropping does not bring a bot in.
+  guests[1].socket.disconnect();
+  await sleep(150);
+  const { match } = s.app.rooms.get(host.code).game;
+  assert.ok(match.players.every((p) => !p.bot));
+  assert.ok(match.bots.every((b) => !b));
+  await s.close();
+});
+
+test('bot fill off also allows a full room of four', async () => {
+  const s = await server();
+  const all = await party(s, 'A', 'B', 'C', 'D');
+  await all[0].ask('options', { botFill: false });
+  await all[0].ask('ready', { ready: true });
+  assert.equal((await all[0].ask('start')).ok, true);
+  await until(() => all[0].starts.length);
+  assert.deepEqual(all[0].starts[0].players.map((p) => p.bot), [false, false, false, false]);
   await s.close();
 });
