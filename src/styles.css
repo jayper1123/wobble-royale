@@ -68,6 +68,22 @@ button:focus-visible { outline: 4px solid var(--sky); outline-offset: 2px; }
 .locked div { display: flex; flex-direction: column; align-items: center; gap: 2px; background: var(--mist); border-radius: 10px; padding: 8px 2px; font-size: 11px; text-align: center; }
 .locked.trophies { grid-template-columns: repeat(3, 1fr); }
 
+/* ---- map picker */
+.maps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; flex: none; }
+.map { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; padding: 8px 4px; border: 3px solid var(--mist); border-radius: 14px; line-height: 1.1; text-align: center; min-width: 0; }
+.map svg { width: 44px; height: 30px; flex: none; color: var(--ink); }
+.map b { font: 400 15px 'Lilita One', sans-serif; }
+.map small { font-size: 10px; color: #6b6788; }
+.map.on { border-color: var(--ink); background: var(--sun); }
+.map.on small { color: var(--ink); }
+/* Guests can't change it, but must still read what the host picked. */
+.map:disabled { cursor: default; }
+.map:disabled:not(.on) { opacity: 0.5; }
+.map.on:disabled { opacity: 1; }
+.map-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.map-head small { color: #6b6788; }
+.on-map { margin-left: auto; align-self: center; font: 400 15px 'Lilita One', sans-serif; white-space: nowrap; }
+
 /* ---- settings and how to play */
 .toggle { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; text-align: left; }
 .toggle i { width: 50px; height: 28px; border-radius: 99px; background: var(--mist); border: 3px solid var(--ink); position: relative; }

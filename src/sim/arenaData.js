@@ -49,7 +49,10 @@ export const SPAWNS = [
 export const PROP_KINDS = {
   cone: { shape: 'cone', hh: 0.34, r: 0.28, mass: 0.22, carry: 'front' },
   brick: { shape: 'box', half: [0.26, 0.12, 0.15], mass: 0.14, carry: 'front' },
-  barrel: { shape: 'cylinder', hh: 0.52, r: 0.42, mass: 0.9, carry: 'over' },
+  barrel: { shape: 'cylinder', hh: 0.52, r: 0.42, mass: 0.9, carry: 'over', heavy: true, walk: 0.76 },
+  crate: { shape: 'box', half: [0.37, 0.37, 0.37], mass: 0.65, carry: 'over', heavy: true, walk: 0.82 },
+  suitcase: { shape: 'box', half: [0.36, 0.23, 0.15], mass: 0.35, carry: 'front' },
+  coal: { shape: 'box', half: [0.18, 0.15, 0.18], mass: 0.16, carry: 'front' },
   plank: { shape: 'box', half: [1.0, 0.07, 0.17], mass: 0.35, carry: 'over' },
   toolbox: { shape: 'box', half: [0.36, 0.2, 0.19], mass: 0.45, carry: 'front' },
 };

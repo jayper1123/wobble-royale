@@ -3,8 +3,9 @@
 ## Authority
 
 The server runs `src/sim` (the same `Match` as solo play) at 60 Hz and decides
-everything: seed, timer, phase, scores, crane, plank, net, props, fighter bodies,
-hits, knockouts, grabs, throws, climbing, stamina, eliminations and credit.
+everything: map, seed, timer, phase, scores, props, fighter bodies, hits,
+knockouts, grabs, throws, climbing, stamina, eliminations and credit, plus each
+map's moving parts (crane, seesaw and net; tunnels, turns and bridges).
 Clients send input frames only.
 
 This is not lockstep. `@dimforge/rapier3d-compat` is only deterministic on one
@@ -22,6 +23,11 @@ machine and build, and the sim uses `Math.sin` and friends.
 | server | `snap` | binary state (`src/net/protocol.js`) and sim events, 30 a second |
 | server | `over` | champion and score table |
 | server | `kicked`, `closed`, `replaced` | why you are no longer in the room |
+
+`create`, `join` and `resume` carry `PROTOCOL`, so a tab left open across an
+update is asked to reload instead of misreading the new messages. Each map writes
+and reads its own part of the snapshot (`write`, `read`, `apply` in
+`src/sim/maps/`).
 
 ## What the client does
 

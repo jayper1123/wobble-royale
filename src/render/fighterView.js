@@ -132,6 +132,7 @@ export class FighterView {
     root.position.copy(s.pos);
     // A knocked-out body lies on its side; lift the art so it doesn't sink into the floor.
     if (tumbling) root.position.y += 0.08;
+    if (s.state === 'duck') root.position.y -= 0.24;
     if (s.win) root.position.y += Math.abs(Math.sin(t * 6)) * 0.45;
     root.quaternion.copy(this.quat);
     root.updateMatrix();
@@ -237,6 +238,16 @@ export class FighterView {
       head[2] -= 0.08;
     }
 
+    // Flat to the floor, hanging on for dear life.
+    if (s.state === 'duck') {
+      for (let i = 0; i < 2; i++) {
+        hand[i] = [(i ? 1 : -1) * 0.5, -0.56, 0.62];
+        foot[i] = [(i ? 1 : -1) * 0.42, -0.57, -0.28];
+      }
+      head[1] = 0.3;
+      head[2] = 0.3;
+    }
+
     // Dizzy heads roll around.
     if (s.state === 'ko') {
       head[0] += Math.sin(t * 6) * 0.08;
@@ -256,7 +267,8 @@ export class FighterView {
     this.torso.position.copy(root.position);
     this.torso.quaternion.copy(this.quat);
     const breathe = 1 + Math.sin(t * 3) * 0.012 + (s.emote === 3 ? 0.08 : 0);
-    this.torso.scale.set(breathe, 2 - breathe, breathe);
+    if (s.state === 'duck') this.torso.scale.set(1.14, 0.7, 1.14);
+    else this.torso.scale.set(breathe, 2 - breathe, breathe);
 
     const hp = this.spring.head.p;
     this.head.position.copy(hp);
@@ -274,7 +286,7 @@ export class FighterView {
       this.feet[i].quaternion.copy(this.quat);
     }
 
-    const scared = s.state === 'thrown' || s.held || s.state === 'hang' || (!s.grounded && s.vel.y < -6) || s.butt !== null || s.emote === 4;
+    const scared = s.state === 'thrown' || s.held || s.state === 'hang' || s.state === 'duck' || (!s.grounded && s.vel.y < -6) || s.butt !== null || s.emote === 4;
     this.#face(s.state === 'ko' ? 'dizzy' : scared ? 'scream' : 'normal');
     for (const [i, m] of this.spirals.entries()) m.rotation.z = t * (i ? -7 : 7);
   }

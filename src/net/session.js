@@ -1,6 +1,7 @@
 // The browser's connection to the room server: same origin, retries for as long as
 // the player waits, and re-takes its seat after a dropped connection.
 import { io } from 'socket.io-client';
+import { PROTOCOL } from './protocol.js';
 
 const store = {
   get(area, key) {
@@ -104,7 +105,7 @@ export class Session {
     return new Promise((resolve) => {
       const offline = { ok: false, offline: true, error: 'No answer from the server. Try again.' };
       if (!this.connected) return resolve(offline);
-      this.socket.timeout(8000).emit(event, data, (err, reply) => resolve(err ? offline : reply));
+      this.socket.timeout(8000).emit(event, { v: PROTOCOL, ...data }, (err, reply) => resolve(err ? offline : reply));
     });
   }
 

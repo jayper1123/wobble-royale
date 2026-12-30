@@ -1,7 +1,9 @@
 // Construction Site Rooftop art. Static geometry is merged; only a few things move.
 import * as THREE from 'three';
 import * as A from '../sim/arenaData.js';
-import { part, mesh, merge, toon, box, cyl, sphere, cone, torus, canvasTexture, outlineMaterial } from './toon.js';
+import { part, mesh, merge, toon, box, cyl, sphere, cone, torus, canvasTexture, outlineMaterial, worldBox, strut, disposeTree } from './toon.js';
+import { buildTrain } from './trainView.js';
+import { HALF } from '../sim/constants.js';
 import { makeRng } from '../sim/rng.js';
 
 const YELLOW = '#ffc22e';
@@ -31,30 +33,26 @@ const stripes = (repeat) =>
     { repeat },
   );
 
-/** Box whose UVs are in world units, so textures tile evenly on any size. */
-function worldBox(w, h, d, tile) {
-  const g = new THREE.BoxGeometry(w, h, d);
-  const uv = g.attributes.uv;
-  const sizes = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
-  for (let face = 0; face < 6; face++)
-    for (let i = face * 4; i < face * 4 + 4; i++) uv.setXY(i, (uv.getX(i) * sizes[face][0]) / tile, (uv.getY(i) * sizes[face][1]) / tile);
-  return g;
-}
+const BUILDERS = { rooftop: buildRooftop, train: buildTrain };
 
-/** Strut between two points. */
-function strut(a, b, r, color) {
-  const d = new THREE.Vector3(...b).sub(new THREE.Vector3(...a));
-  const len = d.length();
-  const g = part(cyl(r, r, len, 6), color);
-  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
-  g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
-  return g;
-}
-
-export function buildArena(scene) {
-  const rng = makeRng(7);
+/** The scenery for one map. `dispose()` takes it all down again. */
+export function buildArena(scene, id = 'rooftop') {
   const root = new THREE.Group();
   scene.add(root);
+  const arena = (BUILDERS[id] ?? buildRooftop)(scene, root);
+  return {
+    ...arena,
+    id,
+    dispose() {
+      disposeTree(root);
+      root.removeFromParent();
+      scene.background?.dispose?.();
+    },
+  };
+}
+
+function buildRooftop(scene, root) {
+  const rng = makeRng(7);
   const walkables = [];
   const occluders = [];
 
@@ -347,8 +345,10 @@ export function buildArena(scene) {
   return {
     walkables,
     occluders,
-    crate,
-    crateMesh,
+    /** How the camera frames this map. */
+    camera: { cx: 0.8, cz: -0.3, x0: -13, x1: 17, z0: -11, z1: 8, halfW: 11, far: 31, farPortrait: 46, menuX: -4.5, menu: 27, menuPortrait: 44 },
+    /** Where the wobbler stands behind the menus. */
+    showcase: new THREE.Vector3(0.4, HALF, 5.6),
     /** view = interpolated crate / plank transforms from the game loop */
     update(dt, time, view) {
       jib.rotation.y = -view.crate.angle;
@@ -370,6 +370,7 @@ export function buildArena(scene) {
         net.position.y = -netBreak * netBreak * 5;
         net.scale.z = 1 - Math.min(0.6, netBreak * 0.5);
       }
+      crate.updateMatrixWorld(true); // the landing rings ray-cast against it
     },
   };
 }
@@ -390,6 +391,22 @@ export function buildProp(kind) {
     parts.push(part(sphere(def.r, 22, 12), '#3f86e0', { s: [1, 0.7, 1] }));
     for (const y of [-def.hh + 0.06, -0.17, 0.17, def.hh - 0.06]) parts.push(part(torus(def.r * 0.96, 0.045), '#27579b', { p: [0, y, 0], r: [Math.PI / 2, 0, 0] }));
     parts.push(part(box(0.3, 0.26, 0.05), '#ffc22e', { p: [0, 0, def.r * 0.98] }));
+  } else if (kind === 'crate') {
+    const [h] = def.half;
+    parts.push(part(box(h * 1.9, h * 1.9, h * 1.9, 0.03), '#d99a52'));
+    for (const y of [-h, h]) for (const z of [-h, h]) parts.push(part(box(h * 2.02, 0.09, 0.09, 0.02), '#a86c34', { p: [0, y * 0.97, z * 0.97] }));
+    for (const x of [-h, h]) for (const z of [-h, h]) parts.push(part(box(0.09, h * 2.02, 0.09, 0.02), '#a86c34', { p: [x * 0.97, 0, z * 0.97] }));
+    for (const x of [-h, h]) for (const y of [-h, h]) parts.push(part(box(0.09, 0.09, h * 2.02, 0.02), '#a86c34', { p: [x * 0.97, y * 0.97, 0] }));
+    parts.push(part(box(h * 2.3, 0.08, 0.02), '#a86c34', { p: [0, 0, h * 0.97], r: [0, 0, 0.75] }));
+  } else if (kind === 'suitcase') {
+    const [x, y, z] = def.half;
+    parts.push(part(box(x * 2, y * 1.8, z * 2, 0.08), '#2fa7a0', { p: [0, -y * 0.1, 0] }));
+    for (const dx of [-x * 0.55, x * 0.55]) parts.push(part(box(0.07, y * 1.83, z * 2.03, 0.02), '#8a5a33', { p: [dx, -y * 0.1, 0] }));
+    parts.push(part(torus(0.11, 0.032, Math.PI), '#2b2546', { p: [0, y * 0.8, 0] }));
+    parts.push(part(box(0.18, 0.13, 0.02), '#ffc22e', { p: [0.08, 0, z * 1.01], r: [0, 0, 0.2] }));
+  } else if (kind === 'coal') {
+    parts.push(part(new THREE.DodecahedronGeometry(0.21), '#2e2b3a', { s: [1, 0.85, 1] }));
+    parts.push(part(new THREE.DodecahedronGeometry(0.09), '#4b4760', { p: [0.09, 0.08, 0.06] }));
   } else if (kind === 'plank') {
     parts.push(part(box(def.half[0] * 2, def.half[1] * 2, def.half[2] * 2, 0.03), '#eab368'));
     for (const x of [-0.82, 0.82]) parts.push(part(sphere(0.04), STEEL, { p: [x, def.half[1], 0] }));

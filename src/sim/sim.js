@@ -4,36 +4,29 @@ import * as C from './constants.js';
 import * as A from './arenaData.js';
 import { makeRng } from './rng.js';
 import { updateFighter, knockOut, releaseHold, leaveClimb } from './fighter.js';
+import { ALL, G_PROP, fighterBit, groups } from './physics.js';
+import { mapById } from './maps/index.js';
 
-export { RAPIER };
+export { RAPIER, groups };
 let ready = null;
 export function initPhysics() {
   ready ??= RAPIER.init();
   return ready;
 }
 
-const ALL = 0xffff;
-// A fighter's only membership bit is its own, so "don't collide with whoever is
-// holding you" is a single bit cleared from the held collider's filter.
-const G_STATIC = 1;
-const G_PROP = 4;
-const fighterBit = (i) => 8 << i;
-export const groups = (member, filter) => ((member << 16) | filter) >>> 0;
-
 export class Sim {
-  constructor({ seed = 1, count = 4, assist = [] } = {}) {
+  constructor({ seed = 1, count = 4, assist = [], map = 'rooftop' } = {}) {
+    this.map = mapById(map);
+    this.seed = seed;
     this.rng = makeRng(seed);
     this.tick = 0;
     this.time = 0;
     this.events = [];
-    this.netIntact = true;
     this.trail = []; // recent fighter positions, only kept for online lag compensation
     this.world = new RAPIER.World({ x: 0, y: C.GRAVITY, z: 0 });
     this.world.timestep = C.DT;
-    this.#buildStatic();
-    this.#buildCrate();
-    this.#buildPlank();
-    this.props = A.PROP_SPAWNS.map((s, i) => this.#spawnProp(s, i));
+    this.map.build(this);
+    this.props = this.map.props.map((s, i) => this.#spawnProp(s, i));
 
     const order = [0, 1, 2, 3];
     for (let i = order.length - 1; i > 0; i--) {
@@ -42,7 +35,7 @@ export class Sim {
     }
     this.fighters = [];
     for (let i = 0; i < count; i++) {
-      const [x, z] = A.SPAWNS[order[i]];
+      const [x, z] = this.map.spawns[order[i]];
       this.fighters.push(this.#spawnFighter(i, x, z, assist[i] ?? true));
     }
     this.world.step();
@@ -68,66 +61,6 @@ export class Sim {
 
   alive() {
     return this.fighters.filter((f) => f.state !== 'out');
-  }
-
-  #fixedBox(x, y, z, hx, hy, hz) {
-    this.world.createCollider(
-      RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setFriction(0.8).setCollisionGroups(groups(G_STATIC, ALL)),
-    );
-  }
-
-  #buildStatic() {
-    const d = A.BUILDING_DEPTH;
-    for (const [x0, x1, z0, z1] of A.ROOF_BLOCKS) this.#fixedBox((x0 + x1) / 2, -d / 2, (z0 + z1) / 2, (x1 - x0) / 2, d / 2, (z1 - z0) / 2);
-    const h = A.CURB_HEIGHT / 2;
-    for (const [x0, x1, z0, z1] of A.CURBS) this.#fixedBox((x0 + x1) / 2, h, (z0 + z1) / 2, (x1 - x0) / 2, h, (z1 - z0) / 2);
-    const s = A.SCAFFOLD;
-    this.#fixedBox((s.x0 + s.x1) / 2, s.y - s.thick / 2, (s.z0 + s.z1) / 2, (s.x1 - s.x0) / 2, s.thick / 2, (s.z1 - s.z0) / 2);
-    // Cement vat rim: a ring of short walls. Walk into it and you stop; get thrown over it and you're done.
-    const m = A.MIXER;
-    const seg = 12;
-    const r = (m.inner + m.outer) / 2;
-    for (let i = 0; i < seg; i++) {
-      const a = (i / seg) * Math.PI * 2;
-      this.world.createCollider(
-        RAPIER.ColliderDesc.cuboid((m.outer - m.inner) / 2, m.rim / 2, (Math.PI * m.outer) / seg)
-          .setTranslation(m.x + Math.cos(a) * r, m.rim / 2, m.z + Math.sin(a) * r)
-          .setRotation({ x: 0, y: Math.sin(-a / 2), z: 0, w: Math.cos(-a / 2) })
-          .setCollisionGroups(groups(G_STATIC, ALL)),
-      );
-    }
-  }
-
-  #buildCrate() {
-    const c = A.craneCrate(0);
-    this.crate = { x: c.x, z: c.z, angle: c.angle, vx: 0, vz: 0 };
-    this.crate.body = this.world.createRigidBody(
-      RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(c.x, A.CRATE.top - A.CRATE.hy, c.z),
-    );
-    this.crate.collider = this.world.createCollider(
-      RAPIER.ColliderDesc.cuboid(A.CRATE.hx, A.CRATE.hy, A.CRATE.hz).setFriction(0.9).setCollisionGroups(groups(G_STATIC, ALL)),
-      this.crate.body,
-    );
-  }
-
-  #buildPlank() {
-    const p = A.PLANK;
-    const anchor = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(p.x, p.y, p.z));
-    const body = this.world.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, p.y, p.z).setAngularDamping(1.5).setCanSleep(false),
-    );
-    this.world.createCollider(
-      RAPIER.ColliderDesc.cuboid(p.hx, p.hy, p.hz).setMass(2.4).setFriction(0.9).setCollisionGroups(groups(G_STATIC, ALL)),
-      body,
-    );
-    const joint = this.world.createImpulseJoint(
-      RAPIER.JointData.revolute({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }),
-      anchor,
-      body,
-      true,
-    );
-    joint.setLimits(-p.limit, p.limit);
-    this.plank = body;
   }
 
   #spawnProp([kind, x, y, z, orient], id) {
@@ -213,16 +146,12 @@ export class Sim {
     this.tick++;
     this.time = this.tick * C.DT;
 
-    const c = A.craneCrate(this.time);
-    this.crate.vx = (c.x - this.crate.x) / C.DT;
-    this.crate.vz = (c.z - this.crate.z) / C.DT;
-    Object.assign(this.crate, { x: c.x, z: c.z, angle: c.angle });
-    this.crate.body.setNextKinematicTranslation({ x: c.x, y: A.CRATE.top - A.CRATE.hy, z: c.z });
-
+    this.map.preStep?.(this);
     for (const f of this.fighters) if (f.state !== 'out') updateFighter(this, f, inputs[f.id]);
     this.world.step();
+    this.map.postStep?.(this);
     this.#flyingHits();
-    this.#hazards();
+    this.map.hazards(this);
     if (this.fighters.some((f) => f.viewLag)) {
       this.trail.push(this.fighters.map((f) => ({ ...f.body.translation() })));
       if (this.trail.length > 30) this.trail.shift();
@@ -259,7 +188,7 @@ export class Sim {
         hitSet.add(t.id);
         const inv = 1 / (Math.hypot(v.x, v.z) || 1);
         const by = m.flying ? m.flying.by : null;
-        const heavy = m.kind === 'barrel' || !m.def;
+        const heavy = !m.def || !!m.def.heavy;
         t.body.setLinvel({ x: v.x * inv * (heavy ? 9 : 6), y: heavy ? 4.5 : 3, z: v.z * inv * (heavy ? 9 : 6) }, true);
         leaveClimb(this, t);
         releaseHold(this, t);
@@ -281,36 +210,10 @@ export class Sim {
     for (const p of this.props) if (p.rollHit && Math.hypot(p.body.linvel().x, p.body.linvel().z) < 1.5) p.rollHit = null;
   }
 
-  #hazards() {
-    const m = A.MIXER;
-    for (const f of this.fighters) {
-      if (f.state === 'out') continue;
-      const p = f.body.translation();
-      const v = f.body.linvel();
-      if (Math.hypot(p.x - m.x, p.z - m.z) < m.inner && p.y < C.HALF + 0.65) this.eliminate(f, 'cement');
-      else if (p.y < -3.2 && A.inRect(p.x, p.z, A.HOLE, 0.2)) this.eliminate(f, 'shaft');
-      else if (this.netIntact && A.inRect(p.x, p.z, A.NET) && v.y < 0 && p.y - C.HALF < A.NET.y && p.y > A.NET.y - 1.5) {
-        this.netIntact = false;
-        releaseHold(this, f);
-        f.body.setLinvel({ x: 6.2, y: 16, z: v.z * 0.3 }, true);
-        if (f.state !== 'ko') {
-          f.state = 'normal';
-          f.body.setGravityScale(1, true);
-        }
-        this.emit('net', { x: p.x, y: A.NET.y, z: p.z, id: f.id });
-      } else if (p.y < -7.5) this.eliminate(f, f.groundKind === 'crate' ? 'crane' : 'fall');
-    }
-    for (const pr of this.props) {
-      if (pr.gone) continue;
-      const p = pr.body.translation();
-      const inVat = Math.hypot(p.x - m.x, p.z - m.z) < m.inner && p.y < 0.55;
-      if (p.y < -9 || inVat) {
-        if (inVat) this.emit('splash', { x: p.x, y: m.rim, z: p.z, small: true });
-        if (pr.heldBy !== null) releaseHold(this, this.fighters[pr.heldBy]);
-        pr.gone = true;
-        pr.body.setEnabled(false);
-      }
-    }
+  removeProp(pr) {
+    if (pr.heldBy !== null) releaseHold(this, this.fighters[pr.heldBy]);
+    pr.gone = true;
+    pr.body.setEnabled(false);
   }
 
   eliminate(f, cause) {

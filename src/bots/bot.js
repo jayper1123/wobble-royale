@@ -1,6 +1,5 @@
 // Bots only see sim state and only act through an input frame, like any player.
 import * as C from '../sim/constants.js';
-import * as A from '../sim/arenaData.js';
 import { emptyInput } from '../sim/input.js';
 import { makeRng } from '../sim/rng.js';
 import { heldObject } from '../sim/fighter.js';
@@ -13,12 +12,6 @@ const DIFFICULTY = {
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-/** Can a bot stand here without dying? */
-function safe(sim, x, z, y) {
-  if (y < 1.6 && Math.hypot(x - A.MIXER.x, z - A.MIXER.z) < A.MIXER.outer + 0.25) return false;
-  return A.supportAt(x, z, y, sim.crate) !== null;
-}
-
 /** Turn a desired heading into one that doesn't walk into a hazard. */
 function avoid(sim, p, dx, dz) {
   const feet = p.y - C.HALF;
@@ -27,21 +20,9 @@ function avoid(sim, p, dx, dz) {
     const a = base + off;
     const x = Math.sin(a);
     const z = Math.cos(a);
-    if (safe(sim, p.x + x * 0.8, p.z + z * 0.8, feet) && safe(sim, p.x + x * 1.5, p.z + z * 1.5, feet)) return [x, z];
+    if (sim.map.safe(sim, p.x + x * 0.8, p.z + z * 0.8, feet) && sim.map.safe(sim, p.x + x * 1.5, p.z + z * 1.5, feet)) return [x, z];
   }
   return [0, 0];
-}
-
-/** Places you can throw someone to get rid of them. `range` is how close to be before letting go. */
-function disposals(p) {
-  return [
-    { x: A.ROOF.x0 - 2, z: p.z, d: p.x - A.ROOF.x0, range: 2.6 },
-    { x: A.ROOF.x1 + 2, z: p.z, d: A.ROOF.x1 - p.x, range: 2.6 },
-    { x: p.x, z: A.ROOF.z0 - 2, d: p.z - A.ROOF.z0, range: 2.6 },
-    { x: p.x, z: A.ROOF.z1 + 2, d: A.ROOF.z1 - p.z, range: 2.6 },
-    { x: A.MIXER.x, z: A.MIXER.z, d: Math.hypot(p.x - A.MIXER.x, p.z - A.MIXER.z), range: 3.6, soft: true },
-    { x: (A.HOLE.x0 + A.HOLE.x1) / 2, z: (A.HOLE.z0 + A.HOLE.z1) / 2, d: Math.hypot(p.x - 4.05, p.z + 2.15), range: 3.4, soft: true },
-  ];
 }
 
 export function createBot(id, difficulty, seed) {
@@ -83,8 +64,8 @@ export function createBot(id, difficulty, seed) {
       const now = sim.time;
       this.press = {};
 
-      const overVoid = A.supportAt(p.x, p.z, Math.max(feet, 0), sim.crate) === null;
-      const falling = !f.grounded && (feet < -0.25 || (overVoid && f.body.linvel().y < -1));
+      const overVoid = sim.map.supportAt(sim, p.x, p.z, Math.max(feet, 0)) === null;
+      const falling = !f.grounded && (feet < sim.map.fallLine || (overVoid && f.body.linvel().y < -1));
 
       if (f.heldBy !== null) return this.struggle(sim, f, out);
       if (f.state === 'hang') return this.hanging(sim, f, out);
@@ -92,13 +73,16 @@ export function createBot(id, difficulty, seed) {
       if (falling) {
         this.willRecover ??= rng.chance(d.recover);
         out.grab = this.willRecover;
-        // Steer back towards the middle while falling.
-        const m = Math.hypot(p.x, p.z) || 1;
-        out.mx = -p.x / m;
-        out.mz = -p.z / m;
+        // Steer back towards solid ground while falling.
+        const back = sim.map.recoverPoint?.(sim, p) ?? { x: 0, z: 0 };
+        const m = Math.hypot(back.x - p.x, back.z - p.z) || 1;
+        out.mx = (back.x - p.x) / m;
+        out.mz = (back.z - p.z) / m;
         return out;
       }
       this.willRecover = null;
+
+      if (sim.map.mustDuck?.(sim) && this.dodge(sim, f, out)) return out;
 
       if (f.stats.kos > this.lastKos) {
         this.lastKos = f.stats.kos;
@@ -117,13 +101,45 @@ export function createBot(id, difficulty, seed) {
       }
       Object.assign(out, this.press);
       [out.mx, out.mz] = this.move;
+      // Heading for another car: run at the gap and jump it instead of shying away.
+      const leaping = this.crossing && f.state === 'normal' && this.leap(sim, f, out);
       // Look where you're going every tick, unless this is one of those moments.
-      if (!this.careless && f.state === 'normal' && f.grounded && feet < 1 && (out.mx || out.mz)) {
+      if (!leaping && !this.careless && f.state === 'normal' && f.grounded && feet < 1 && (out.mx || out.mz)) {
         const len = Math.hypot(out.mx, out.mz);
         if (len > 0.5) [out.mx, out.mz] = avoid(sim, p, out.mx / len, out.mz / len);
       }
       out.grab = now < this.grabUntil;
       return out;
+    },
+
+    /** A tunnel is coming. Returns true when this tick's keys are all about surviving it. */
+    dodge(sim, f, out) {
+      const { tunnel } = sim.m;
+      if (this.tunnelSeen !== tunnel.n) {
+        this.tunnelSeen = tunnel.n;
+        this.ducks = rng.chance(d.recover * 0.85); // not every bot keeps its head
+        this.duckAt = rng.range(0.35, 1.4);
+      }
+      if (!this.ducks) return false;
+      const x = f.body.translation().x;
+      const passed = tunnel.phase === 2 && tunnel.x < x - 1;
+      const soon = tunnel.phase === 2 || tunnel.t > 3.2 - this.duckAt;
+      if (passed || !soon || f.body.translation().y <= -0.12) return false;
+      if (f.holding) return false; // letting go of grab throws what we hold; then duck
+      out.grab = f.grounded;
+      return true;
+    },
+
+    /** Run and jump across a gap. Returns true while committed to the crossing. */
+    leap(sim, f, out) {
+      if (Math.abs(out.mx) < 0.5) return false;
+      const p = f.body.translation();
+      const dir = Math.sign(out.mx);
+      const supported = (ahead) => sim.map.supportAt(sim, p.x + dir * ahead, p.z, Math.max(p.y - C.HALF, 0)) !== null;
+      const gapAhead = [0.6, 1.2, 1.8].some((a) => !supported(a)) && [2.4, 3.2].some(supported);
+      if (!gapAhead) return false;
+      if (f.grounded && !supported(0.7)) out.jump = true;
+      return true;
     },
 
     think(sim, f) {
@@ -173,6 +189,9 @@ export function createBot(id, difficulty, seed) {
         }
       }
 
+      this.crossing = !!sim.map.section && sim.map.section(gx) !== sim.map.section(p.x);
+      if (this.crossing) gz = Math.max(-1.8, Math.min(1.8, p.z));
+
       let dx = gx - p.x;
       let dz = gz - p.z;
       const len = Math.hypot(dx, dz) || 1;
@@ -183,9 +202,8 @@ export function createBot(id, difficulty, seed) {
 
       // Target is higher up: use the ladder, or jump and grab the edge.
       if (rise > 1.1 && this.prop === null) {
-        const ladder = A.LADDERS[0];
-        const onScaffold = A.inRect(q.x, q.z, A.SCAFFOLD, 0.6);
-        if (onScaffold) {
+        const ladder = sim.map.ladderTo(sim, q);
+        if (ladder) {
           const lx = ladder.x + ladder.nx * 0.5 - p.x;
           const lz = ladder.z + ladder.nz * 0.5 - p.z;
           const l = Math.hypot(lx, lz);
@@ -209,7 +227,11 @@ export function createBot(id, difficulty, seed) {
 
       this.move = this.careless ? [dx, dz] : avoid(sim, p, dx, dz);
       // Don't strut off the scaffold or crate into nothing.
-      if (!this.careless && feet > 1.5 && !safe(sim, p.x + this.move[0], p.z + this.move[1], 0.1)) this.move = [0, 0];
+      if (!this.careless && feet > 1.5 && !sim.map.safe(sim, p.x + this.move[0], p.z + this.move[1], 0.1)) this.move = [0, 0];
+      // avoid() steers away from drops; a crossing means to go over one.
+      if (this.crossing) this.move = [dx, dz];
+      // Up out of the low cargo wagon.
+      if (rise > 0.7 && f.grounded && sim.map.supportAt(sim, p.x + dx * 0.9, p.z + dz * 0.9, 0) - feet > 0.5) this.press.jump = true;
 
       const v = f.body.linvel();
       this.stuck = Math.hypot(v.x, v.z) < 0.8 && range > 1.8 ? this.stuck + 1 : 0;
@@ -271,18 +293,18 @@ export function createBot(id, difficulty, seed) {
       }
 
       if (!this.dump || this.dump.for !== held.id) {
-        const options = disposals(p).map((o) => ({ ...o, score: o.d + rng.range(0, 2.5) + (o.soft ? -1 : 0) }));
+        const options = sim.map.disposals(sim, p).map((o) => ({ ...o, score: o.d + rng.range(0, 2.5) + (o.soft ? -1 : 0) }));
         options.sort((a, b) => a.score - b.score);
         this.dump = { ...options[0], for: held.id };
       }
-      const spot = disposals(p).find((o) => o.soft === this.dump.soft && (o.soft ? o.x === this.dump.x : Math.abs(o.x - this.dump.x) < 0.01 || Math.abs(o.z - this.dump.z) < 0.01)) ?? this.dump;
+      const spot = sim.map.disposals(sim, p).find((o) => o.soft === this.dump.soft && (o.soft ? o.x === this.dump.x : Math.abs(o.x - this.dump.x) < 0.01 || Math.abs(o.z - this.dump.z) < 0.01)) ?? this.dump;
       const dx = this.dump.x - p.x || 0;
       const dz = this.dump.z - p.z || 0;
       const len = Math.hypot(dx, dz) || 1;
       out.mx = dx / len;
       out.mz = dz / len;
       const toSpot = this.dump.soft ? Math.hypot(dx, dz) : spot.d;
-      const brink = !safe(sim, p.x + out.mx * 1.1, p.z + out.mz * 1.1, p.y - C.HALF);
+      const brink = !sim.map.safe(sim, p.x + out.mx * 1.1, p.z + out.mz * 1.1, p.y - C.HALF);
       const panic = f.stamina < 0.25 || held.escape > 0.75;
       if ((toSpot < this.dump.range && f.holdTime > 0.18) || brink || panic || f.holdTime > 4) {
         out.grab = false;

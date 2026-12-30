@@ -2,7 +2,8 @@
 // renderer reads from a local Match and Sim, filled from snapshots about 100 ms in
 // the past. Only your own movement is predicted; grabs, hits and throws never are.
 import { Sim } from '../sim/sim.js';
-import { PROP_SPAWNS, PROP_KINDS } from '../sim/arenaData.js';
+import { PROP_KINDS } from '../sim/arenaData.js';
+import { mapById } from '../sim/maps/index.js';
 import { DT, ROUND, PUNCH } from '../sim/constants.js';
 import { emptyInput } from '../sim/input.js';
 import { decodeSnapshot, packInput, INPUT_BATCH } from './protocol.js';
@@ -35,6 +36,8 @@ const lerpQuat = (out, a, b, t) => {
   out.w = w / n;
 };
 
+const LERP = { num: lerp, vec: lerpVec, quat: lerpQuat };
+
 function mirrorBody() {
   const p = { x: 0, y: 0, z: 0 };
   const q = { x: 0, y: 0, z: 0, w: 1 };
@@ -47,8 +50,9 @@ const movementOnly = (f) => ({ ...emptyInput(), mx: f.mx, mz: f.mz, jump: f.jump
 
 /** A private one-fighter copy of the sim, used to run our own movement ahead of the server. */
 class Predictor {
-  constructor() {
-    this.sim = new Sim({ seed: 1, count: 1 });
+  constructor(map) {
+    this.sim = new Sim({ seed: 1, count: 1, map });
+    this.sim.frozen = true; // the server alone decides what the map does next
     for (const p of this.sim.props) {
       p.gone = true;
       p.body.setEnabled(false);
@@ -61,10 +65,7 @@ class Predictor {
     const s = snap.fighters[me];
     const f = sim.fighters[0];
     sim.tick = snap.roundTick;
-    sim.netIntact = snap.netIntact;
-    sim.crate.x = snap.crate.x;
-    sim.crate.z = snap.crate.z;
-    sim.crate.body.setTranslation({ x: snap.crate.x, y: sim.crate.body.translation().y, z: snap.crate.z }, true);
+    sim.map.restore(sim, snap.m);
     f.body.setEnabled(true);
     f.body.setTranslation(s.p, true);
     f.body.setLinvel(s.v, true);
@@ -124,20 +125,21 @@ export class RemoteMatch {
     this.renderTick = null;
     this.shown = null; // round/attempt currently on screen
 
-    const crate = { x: 0, z: 0, angle: 0 };
+    this.map = mapById(start.map).id;
+    const map = mapById(this.map);
     this.sim = {
-      netIntact: true,
-      crate,
-      plank: mirrorBody(),
+      map,
       fighters: this.players.map((p, id) => ({ id, body: mirrorBody(), state: 'normal', yaw: 0, stamina: 1, heldBy: null, holding: null, assist: true })),
-      props: PROP_SPAWNS.map(([kind], id) => ({ id, kind, def: PROP_KINDS[kind], body: mirrorBody(), gone: false, heldBy: null })),
+      props: map.props.map(([kind], id) => ({ id, kind, def: PROP_KINDS[kind], body: mirrorBody(), gone: false, heldBy: null })),
       alive() {
         return this.fighters.filter((f) => f.state !== 'out');
       },
       free: () => this.predictor.free(),
     };
 
-    this.predictor = new Predictor();
+    map.mirror(this.sim, mirrorBody);
+
+    this.predictor = new Predictor(this.map);
     this.predicting = false;
     this.error = { x: 0, y: 0, z: 0 };
     this.shownMe = null;
@@ -257,10 +259,7 @@ export class RemoteMatch {
     this.winner = a.winner;
     this.roundTime = lerp(a.roundTime, b.roundTime, t);
     this.wins = a.wins;
-    sim.netIntact = a.netIntact;
-    for (const k of ['x', 'z', 'angle']) sim.crate[k] = lerp(a.crate[k], b.crate[k], t);
-    lerpVec(sim.plank.p, a.plank.p, b.plank.p, t);
-    lerpQuat(sim.plank.q, a.plank.q, b.plank.q, t);
+    sim.map.apply(sim, a.m, b.m, t, LERP);
     sim.fighters.forEach((f, i) => {
       const x = a.fighters[i];
       const y = b.fighters[i];

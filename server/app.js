@@ -3,8 +3,9 @@ import { createServer } from 'node:http';
 import { randomInt } from 'node:crypto';
 import { Server } from 'socket.io';
 import { initPhysics } from '../src/sim/sim.js';
-import { normalizeCode, TICK_RATE } from '../src/net/protocol.js';
+import { normalizeCode, PROTOCOL, TICK_RATE } from '../src/net/protocol.js';
 import { Room } from './room.js';
+import { isPlayableMap } from '../src/shared/roster.js';
 import { staticFiles } from './static.js';
 import { createGuard, clientAddress } from './guard.js';
 
@@ -179,7 +180,11 @@ export async function createApp(options = {}) {
       });
     };
 
+    // A tab left open across an update would misread the new match messages.
+    const outdated = (data) => data.v !== PROTOCOL && { ok: false, error: 'Wobble Royale was updated. Reload the page.' };
+
     on('create', allow.room, (data) => {
+      if (outdated(data)) return outdated(data);
       leave();
       if (rooms.size >= config.maxRooms) return { ok: false, error: 'The server is full. Try again in a minute.' };
       const room = new Room(newCode(), {
@@ -187,12 +192,15 @@ export async function createApp(options = {}) {
         config,
         canStartMatch: () => [...rooms.values()].filter((r) => r.game).length < config.maxMatches,
       });
-      if (typeof data.botFill === 'boolean') room.botFill = data.botFill; // the host's saved choice
+      // The host's saved choices.
+      if (typeof data.botFill === 'boolean') room.botFill = data.botFill;
+      if (isPlayableMap(data.map)) room.map = data.map;
       const result = enter(room, room.join(socket, data));
       if (result.ok) rooms.set(room.code, room);
       return result;
     });
     on('join', allow.room, (data) => {
+      if (outdated(data)) return outdated(data);
       const code = normalizeCode(data.code);
       if (!code) return { ok: false, error: 'Enter the 4-number room code.' };
       const blocked = guard.wait(address);
@@ -212,6 +220,7 @@ export async function createApp(options = {}) {
       return enter(room, room.join(socket, data));
     });
     on('resume', allow.room, (data) => {
+      if (outdated(data)) return outdated(data);
       const room = rooms.get(normalizeCode(data.code));
       // A wrong code and a wrong seat token look the same and change nothing,
       // so this can't be used to find rooms around the join limit.

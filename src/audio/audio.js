@@ -170,6 +170,26 @@ export class AudioEngine {
       case 'ui':
         this.#tone({ from: 520, to: 780, dur: 0.07, type: 'triangle', gain: 0.25 });
         break;
+      case 'bell': // the level-crossing kind: ding-ding, ding-ding
+        for (let i = 0; i < 9; i++) {
+          this.#tone({ from: i % 2 ? 880 : 1108, dur: 0.26, type: 'triangle', gain: 0.34, at: i * 0.32 });
+          this.#tone({ from: i % 2 ? 2350 : 2960, dur: 0.14, gain: 0.08, at: i * 0.32 });
+        }
+        break;
+      case 'whoosh':
+        this.#noise({ dur: 1.7, gain: 0.7, from: 2600, to: 180, q: 0.7 });
+        this.#tone({ from: 90, to: 60, dur: 1.5, type: 'sawtooth', gain: 0.16 });
+        break;
+      case 'rumble':
+        this.#noise({ dur: 1.6, gain: 0.55, from: 220, to: 90, type: 'lowpass' });
+        this.#tone({ from: 1500, to: 1150, dur: 0.7, type: 'sawtooth', gain: 0.05, vibrato: 90, rate: 31 }); // wheel squeal
+        break;
+      case 'clank':
+        for (let i = 0; i < 3; i++) {
+          this.#tone({ from: 700 - i * 110, to: 500 - i * 90, dur: 0.14, type: 'square', gain: 0.16, at: i * 0.13 });
+          this.#noise({ dur: 0.08, gain: 0.3, from: 4000, to: 900, at: i * 0.13 });
+        }
+        break;
       case 'count':
         this.#tone({ from: 520, dur: 0.18, type: 'square', gain: 0.18 });
         break;

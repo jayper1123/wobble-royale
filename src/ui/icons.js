@@ -16,5 +16,8 @@ export const ICONS = {
   muted: svg('<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/>'),
   lock: svg('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
   crown: svg('<path d="M4 18h16M4 15L3 6l5 4 4-6 4 6 5-4-1 9z"/>'),
+  map_rooftop: svg('<path d="M3 21h18M5 21V11h9v10M8 14h3M8 17h3M18 21V3L8 5M18 3h3M10 5v3"/>'),
+  map_train: svg('<path d="M3 17V8h6v9M9 11h7a4 4 0 0 1 4 4v2H3M6 8V5M15 11V7h2v4M2 21h20"/><circle cx="7" cy="18" r="1.800"/><circle cx="16" cy="18" r="1.800"/>'),
+  map_pirate: svg('<path d="M3 15h18l-3 6H7zM12 15V3M12 4c4 1 6 4 6 8h-6M12 6c-3 1-5 3-5 6h5"/>'),
   trophy: svg('<path d="M7 4h10v5a5 5 0 0 1-10 0zM12 14v4M8 21h8M10 18h4"/>'),
 };

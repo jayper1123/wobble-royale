@@ -1,6 +1,6 @@
 # Wobble Royale
 
-Wobbly humans, one rooftop, last one standing. Play solo against three bots, or
+Wobbly humans, a rooftop or a moving train, last one standing. Play solo against three bots, or
 send friends a link and fight them online: four-player free-for-all, best of 5.
 
 ## Run it
@@ -26,7 +26,7 @@ Turn the phone sideways.
 
 ```bash
 npm test             # physics, rules, rooms and netcode tests
-node tests/stats.mjs normal 12   # bot-only matches: round length, causes of KO
+node tests/stats.mjs normal 12   # bot-only rooftop matches: round length, causes of KO
 ```
 
 ## Put it online (Render, free)
@@ -56,6 +56,9 @@ Run a single instance only, since rooms are not shared between instances.
 
 ## Playing online
 
+- The host picks the map in the lobby. Everyone sees the choice at once, it stays
+  after a match, and the host's browser remembers it. Solo play picks it on the
+  wobbler screen.
 - **Create room** gives a 4-number code like `4821` and a link (`?room=4821`).
   **Join room**, or opening the link, asks for a name.
 - The host can start once one player is ready. **Fill empty seats with bots** is
@@ -89,14 +92,25 @@ Run a single instance only, since rooms are not shared between instances.
 
 - Best of 5: first to 3 round wins, or most wins after 5 (ties go to KOs, then throws).
 - 90 seconds per round. On time-out the survivor closest to the centre wins.
-- Out if you fall off, land in the cement vat, or drop down the shaft.
+- Out if you fall off. On the rooftop the cement vat and the shaft count too.
 - Dizzy (knocked-out) wobblers are lifted overhead and fly much further than awake ones.
-- The safety net off the left edge saves one faller per round, then breaks.
+- The safety net off the left edge of the rooftop saves one faller per round, then breaks.
+
+## Moving Train
+
+- Three cars with gaps between them; the middle one is an open cargo wagon with a
+  low floor. Jump the gaps, or catch a car's edge and climb back.
+- The wind pushes everyone gently towards the back.
+- Tunnels: a bell and red lamps give 3 seconds' warning. **Hold Grab** to drop and
+  hold the floor, hang off a side, or stand down in the cargo wagon. Anyone else
+  gets swept backwards.
+- Sharp turns slide the cargo sideways, and on bridges the handrails fold away.
 
 ## Layout
 
 ```
 src/sim/     physics, rules, map data. No DOM, no three.js, no Math.random.
+src/sim/maps/ one file per map: geometry, hazards, online state, bot knowledge
 src/bots/    bots: read sim state, output an input frame
 src/input/   keyboard, mouse, touch -> the same input frame
 src/net/     wire format, server connection, the client's mirror of a match

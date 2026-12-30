@@ -14,14 +14,13 @@ import { LevelProbe } from './render/probe.js';
 import { FighterView } from './render/fighterView.js';
 import { Effects } from './render/effects.js';
 import { SKINS, COLORS, SKIN_TONES } from './render/skins.js';
-import { BOT_NAMES } from './shared/roster.js';
+import { BOT_NAMES, isPlayableMap } from './shared/roster.js';
 import { AudioEngine } from './audio/audio.js';
 import { Input } from './input/input.js';
 import { UI } from './ui/ui.js';
 
-const DEFAULTS = { shake: true, sound: true, music: true, muted: false, assist: true, quality: 'auto', difficulty: 'normal', botFill: true, skin: 'construction', color: 'red', name: '' };
-const SHOWCASE = new THREE.Vector3(0.4, HALF, 5.6);
-const OUT_WORDS = { fall: 'BYE BYE!', cement: 'SPLOOSH!', shaft: 'GOING DOWN!', crane: 'CRANE FAIL!' };
+const DEFAULTS = { shake: true, sound: true, music: true, muted: false, assist: true, quality: 'auto', difficulty: 'normal', botFill: true, skin: 'construction', color: 'red', name: '', map: 'rooftop' };
+const OUT_WORDS = { fall: 'BYE BYE!', cement: 'SPLOOSH!', shaft: 'GOING DOWN!', crane: 'CRANE FAIL!', tracks: 'NEXT STOP: BYE!' };
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -39,8 +38,7 @@ export class Game {
   constructor(canvas) {
     this.settings = loadSettings();
     this.stage = new Stage(canvas);
-    this.arena = buildArena(this.stage.scene);
-    this.probe = new LevelProbe(this.arena.walkables, this.arena.occluders);
+    this.#useArena('rooftop');
     this.effects = new Effects(this.stage.scene);
     this.audio = new AudioEngine(this.settings);
     this.ui = new UI(document.getElementById('ui'), this.settings, this.#actions());
@@ -105,6 +103,19 @@ export class Game {
     }
   }
 
+  /** Put up the scenery for a map, taking the old one down. */
+  #useArena(id) {
+    if (this.arena?.id === id) return;
+    this.arena?.dispose();
+    this.arena = buildArena(this.stage.scene, id);
+    this.probe = new LevelProbe(this.arena.walkables, this.arena.occluders);
+    this.stage.map = this.arena.camera;
+  }
+
+  get #chosenMap() {
+    return isPlayableMap(this.settings.map) ? this.settings.map : 'rooftop';
+  }
+
   // ---------------------------------------------------------------- screens
 
   #actions() {
@@ -134,13 +145,21 @@ export class Game {
         this.session?.request('options', { botFill });
       },
       difficulty: (difficulty) => this.session?.request('options', { difficulty }),
+      map: (map) => {
+        this.#set('map', map); // remembered for the next room we host
+        if (this.room) return this.session?.request('options', { map });
+        // Solo: show the chosen map behind the picker straight away.
+        this.#startDemo(map);
+        this.#setMode('skins');
+        this.refreshSkins();
+      },
       lobbySkin: (skin) => this.#look({ skin }),
       lobbyColor: (color) => this.#look({ color }),
       copyCode: () => this.#copy(this.room.code, 'Code copied.'),
       copyLink: () => this.#copy(this.#inviteLink(), 'Link copied.'),
       share: () => navigator.share({ title: 'Wobble Royale', text: `Join my room ${this.room.code}`, url: this.#inviteLink() }).catch(() => {}),
       toLobby: () => {
-        this.#startDemo();
+        this.#startDemo(this.room?.map);
         this.#showLobby();
       },
       start: () => this.startMatch(),
@@ -215,7 +234,7 @@ export class Game {
   goHome(first = false, notice = '') {
     this.#leaveRoom();
     const wasDemo = this.demo;
-    if (first || !wasDemo) this.#startDemo();
+    if (first || !wasDemo || this.arena.id !== 'rooftop') this.#startDemo();
     this.ui.home(notice);
     this.#setMode('home');
   }
@@ -240,7 +259,7 @@ export class Game {
     const { skin, color, assist } = this.settings;
     const me = { name, skin, color, assist };
     this.#connect(async (session) => {
-      const r = mode === 'join' ? await session.join({ ...me, code }) : await session.create({ ...me, botFill: this.settings.botFill });
+      const r = mode === 'join' ? await session.join({ ...me, code }) : await session.create({ ...me, botFill: this.settings.botFill, map: this.#chosenMap });
       if (!r.ok && this.session === session) {
         this.ui.formBusy(false);
         this.ui.formError(r.error);
@@ -310,13 +329,19 @@ export class Game {
     if (this.mode === 'online' || this.mode === 'lobby') this.#showLobby();
     // We were away when the match ended: go straight back to the lobby.
     else if (this.online && room.phase === 'lobby' && this.mode !== 'win') {
-      this.#startDemo();
+      this.#startDemo(room.map);
       this.#showLobby();
     }
   }
 
   #showLobby(message = '') {
     if (!this.room || !this.session) return;
+    // Everyone sees the host's map behind the lobby as soon as it changes.
+    const newMap = this.arena.id !== this.room.map;
+    if (newMap) {
+      this.#startDemo(this.room.map);
+      if (this.mode === 'lobby') this.#setMode('lobby');
+    }
     this.ui.lobby({ room: this.room, pid: this.session.pid, message });
     const seat = this.session.mySeat;
     const look = seat && `${seat.skin}.${seat.color}`;
@@ -340,7 +365,7 @@ export class Game {
     this.online = true;
     this.me = msg.you;
     const session = this.session;
-    this.#begin(msg.players, null, new RemoteMatch(msg, (m) => session.send(m)));
+    this.#begin(msg.players, { remote: new RemoteMatch(msg, (m) => session.send(m)) });
     this.ui.match(msg.players, this.me);
     this.#setMode('match');
   }
@@ -407,16 +432,17 @@ export class Game {
     this.#showLobby(ok ? done : `Copy this: ${text}`);
   }
 
-  #startDemo() {
+  #startDemo(map = 'rooftop') {
     this.online = false;
     this.me = 0;
     const players = [0, 1, 2, 3].map((i) => this.#botPlayer(COLORS[i], 'normal'));
     this.demo = true;
-    this.#begin(players);
+    this.#begin(players, { map });
   }
 
   showSkins(prematch) {
-    if (!this.demo) this.#startDemo();
+    const map = prematch ? this.#chosenMap : 'rooftop';
+    if (!this.demo || this.arena.id !== map) this.#startDemo(map);
     this.prematch = prematch;
     this.showEmote = { type: 1, t: 2 };
     this.#setMode('skins');
@@ -447,15 +473,16 @@ export class Game {
     this.demo = false;
     this.online = false;
     this.me = 0;
-    this.#begin(players, overrides.seed);
+    this.#begin(players, { seed: overrides.seed, map: overrides.map ?? this.#chosenMap });
     this.ui.match(players);
     this.#setMode('match');
   }
 
-  #begin(players, seed, remote) {
+  #begin(players, { seed, map, remote } = {}) {
     this.match?.sim.free();
     if (this.match) this.match.sim = null;
-    this.match = remote ?? new Match({ players, seed: seed ?? (Date.now() % 100000) + 1 });
+    this.match = remote ?? new Match({ players, map, seed: seed ?? (Date.now() % 100000) + 1 });
+    this.#useArena(this.match.sim.map.id);
     for (const v of this.views) v.dispose();
     this.views = players.map((p) => {
       const v = new FighterView({ skin: p.skin, color: p.hex, tone: p.tone });
@@ -488,7 +515,13 @@ export class Game {
   /** A new round has a fresh physics world: reset everything that tracks it. */
   #newSim() {
     const sim = this.match.sim;
-    if (!this.props.length) {
+    // Each map brings its own things to throw.
+    if (this.propsMap !== sim.map.id) {
+      this.propsMap = sim.map.id;
+      for (const p of this.props) {
+        p.geometry.dispose();
+        p.removeFromParent();
+      }
       this.props = sim.props.map((p) => {
         const m = buildProp(p.kind);
         this.stage.scene.add(m);
@@ -507,15 +540,16 @@ export class Game {
 
   #snapshot(into) {
     const sim = this.match.sim;
-    const s = into ?? { fighters: sim.fighters.map(pose), props: sim.props.map(pose), plank: pose(), crate: { x: 0, z: 0, angle: 0 } };
+    const s = into ?? { fighters: sim.fighters.map(pose), props: sim.props.map(pose), plank: pose(), crate: { x: 0, z: 0, angle: 0 }, map: {} };
     const copy = (dst, body) => {
       dst.p.copy(body.translation());
       dst.q.copy(body.rotation());
     };
     sim.fighters.forEach((f, i) => copy(s.fighters[i], f.body));
     sim.props.forEach((p, i) => copy(s.props[i], p.body));
-    copy(s.plank, sim.plank);
-    Object.assign(s.crate, { x: sim.crate.x, z: sim.crate.z, angle: sim.crate.angle });
+    if (sim.plank) copy(s.plank, sim.plank);
+    if (sim.crate) Object.assign(s.crate, { x: sim.crate.x, z: sim.crate.z, angle: sim.crate.angle });
+    Object.assign(s.map, sim.map.visual?.(sim));
     return s;
   }
 
@@ -637,10 +671,29 @@ export class Game {
             sound('fanfare');
           }
           break;
+        case 'tunnel':
+          if (!live) break;
+          if (e.stage === 'warn') {
+            this.ui.announce('TUNNEL!', { color: '#ff6b6b', long: true });
+            sound('bell');
+          } else sound('whoosh');
+          break;
+        case 'turn': sound('rumble'); break;
+        case 'bridge':
+          if (live && e.stage === 'warn') this.ui.announce('BRIDGE! Rails down', { color: '#8fe8ff', long: true });
+          if (e.stage !== 'end') sound('clank');
+          break;
+        case 'swept':
+          fx.word(pick(['SWOOSH!', 'CLANG!', 'DUCK!']), e, { color: '#ffd1d1' });
+          fx.hit(e, true);
+          sound('headbutt');
+          shake(0.4);
+          break;
+        case 'duck': sound('ledge'); break;
         case 'newRound': this.#newSim(); break;
         case 'matchEnd':
           if (live) this.#showWin(e.winner);
-          else this.#startDemo(), this.#setMode(this.mode);
+          else this.#startDemo(m.sim.map.id), this.#setMode(this.mode);
           break;
       }
     }
@@ -724,7 +777,7 @@ export class Game {
       out.q.slerpQuaternions(a.q, b.q, alpha);
       return out;
     };
-    this.view ??= { plankPos: new THREE.Vector3(), plankQuat: new THREE.Quaternion(), crate: {}, netIntact: true };
+    this.view ??= { plankPos: new THREE.Vector3(), plankQuat: new THREE.Quaternion(), crate: {}, netIntact: true, map: {} };
     const tmp = pose();
     lerp(this.prev.plank, this.cur.plank, tmp);
     this.view.plankPos.copy(tmp.p);
@@ -733,8 +786,11 @@ export class Game {
     const b = this.cur.crate;
     Object.assign(this.view.crate, { x: a.x + (b.x - a.x) * alpha, z: a.z + (b.z - a.z) * alpha, angle: a.angle + (b.angle - a.angle) * alpha });
     this.view.netIntact = sim.netIntact;
+    for (const k in this.cur.map) this.view.map[k] = this.prev.map[k] + (this.cur.map[k] - this.prev.map[k]) * alpha;
+    this.view.sim = sim;
     this.arena.update(dt, this.time, this.view);
-    this.arena.crate.updateMatrixWorld(true);
+    // The train lurching round a bend.
+    if (sim.map.id === 'train' && !this.demo && this.settings.shake) this.stage.addShake(Math.abs(this.view.map.turn) * dt * 1.4);
 
     sim.props.forEach((p, i) => {
       const m = this.props[i];
@@ -824,7 +880,7 @@ export class Game {
 
   #showcaseLook() {
     const portrait = this.stage.camera.aspect < 1;
-    const look = SHOWCASE.clone();
+    const look = this.arena.showcase.clone();
     const sidePanel = this.mode === 'win' && !portrait && window.innerHeight <= 600;
     if (this.mode === 'lobby') {
       // Stand clear of the lobby panel: to its left, or above it on a tall screen.
@@ -841,7 +897,7 @@ export class Game {
     this.showEmote.t -= dt;
     const win = this.mode === 'win';
     this.showcase.update(Math.min(dt, 0.05) || 0.0001, {
-      pos: SHOWCASE,
+      pos: this.arena.showcase,
       quat: new THREE.Quaternion(),
       vel: new THREE.Vector3(),
       yaw: win ? 0 : Math.sin(this.time * 0.7) * 0.45,
@@ -856,7 +912,8 @@ export class Game {
       win,
     });
     if (win && Math.random() < 0.5) {
-      this.effects.burst('confetti', { x: SHOWCASE.x + (Math.random() - 0.5) * 7, y: 4.5, z: SHOWCASE.z - Math.random() * 2 }, {
+      const at = this.arena.showcase;
+      this.effects.burst('confetti', { x: at.x + (Math.random() - 0.5) * 7, y: 4.5, z: at.z - Math.random() * 2 }, {
         n: 2, speed: 1, up: 0, size: 0.18, life: 2.6, gravity: -3, colors: ['#ff4d5a', '#3b8cff', '#2fc66b', '#ffc22e', '#ff6fb5'],
       });
     }
@@ -899,6 +956,8 @@ export class Game {
     let hint = '';
     if (me.state === 'out') hint = "You're out. Next round in a moment.";
     else if (me.state === 'ko') hint = 'Dizzy! Hang in there.';
+    else if (me.state === 'duck') hint = 'Hold on tight...';
+    else if (match.phase === 'fight' && sim.map.mustDuck?.(sim) && me.state === 'normal') hint = touch ? 'Tunnel! Hold Grab to duck' : 'Tunnel! Hold L to duck';
     else if (me.heldBy !== null) hint = touch ? 'Wiggle the stick to break free!' : 'Wiggle the move keys, punch or headbutt to break free!';
     else if (me.state === 'hang') hint = touch ? 'Push towards the ledge or tap Jump to climb' : 'Push towards the ledge or press Space to climb';
     else if (me.state === 'ladder') hint = 'Push up to climb, Jump to hop off';
@@ -907,7 +966,7 @@ export class Game {
       if (touch) hint = 'Flick the stick and let go of Grab to throw';
       else hint = me.holding.kind === 'fighter' ? 'Release grab to throw (aim with move keys). E climbs on top.' : 'Release grab to throw, aim with move keys';
     }
-    if (!hint && touch && this.stage.camera.aspect < 1 && match.roundTime < 4) hint = 'Turn your phone sideways to see the whole roof';
+    if (!hint && touch && this.stage.camera.aspect < 1 && match.roundTime < 4) hint = 'Turn your phone sideways to see the whole map';
     this.ui.updateHud({
       round: match.round,
       time: match.timeLeft,

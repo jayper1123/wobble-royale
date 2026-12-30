@@ -1,12 +1,16 @@
 // Wire format shared by client and server. No DOM, no three.js, no Node APIs.
 import { emptyInput } from '../sim/input.js';
+import { MAPS } from '../shared/roster.js';
+import { mapById } from '../sim/maps/index.js';
 
+/** Bumped whenever messages change shape, so a tab from before an update says so. */
+export const PROTOCOL = 2;
 export const TICK_RATE = 60;
 export const SNAPSHOT_EVERY = 2; // ticks, so 30 snapshots a second
 export const INPUT_BATCH = 2; // input frames per message
 export const NAME_MAX = 12;
 
-export const STATES = ['normal', 'stunned', 'ko', 'thrown', 'hang', 'climbup', 'ladder', 'ride', 'out'];
+export const STATES = ['normal', 'stunned', 'ko', 'thrown', 'hang', 'climbup', 'ladder', 'ride', 'out', 'duck'];
 export const PHASES = ['intro', 'fight', 'roundEnd', 'matchEnd'];
 const BUTTONS = ['jump', 'punchL', 'punchR', 'grab', 'headbutt', 'climb'];
 
@@ -111,14 +115,10 @@ export function encodeSnapshot(tick, match, acks) {
   w.u8(PHASES.indexOf(match.phase));
   w.i8(match.winner ?? -1);
   w.u16(Math.round(match.roundTime * 100));
-  w.u8(sim.netIntact ? 1 : 0);
+  w.u8(MAPS.findIndex((m) => m.id === sim.map.id));
   w.u8(nf);
   w.u8(np);
-  w.f32(sim.crate.x);
-  w.f32(sim.crate.z);
-  w.f32(sim.crate.angle);
-  w.quat(sim.plank.rotation());
-  w.vec(sim.plank.translation());
+  sim.map.write(w, sim);
   for (let i = 0; i < nf; i++) {
     const f = sim.fighters[i];
     w.u8(match.wins[i]);
@@ -156,11 +156,10 @@ export function decodeSnapshot(data) {
   const s = { tick: r.u32(), roundTick: r.u32(), round: r.u8(), attempt: r.u8(), phase: PHASES[r.u8()], winner: r.i8() };
   if (s.winner < 0) s.winner = null;
   s.roundTime = r.u16() / 100;
-  s.netIntact = r.u8() === 1;
+  s.map = MAPS[r.u8()].id;
   const nf = r.u8();
   const np = r.u8();
-  s.crate = { x: r.f32(), z: r.f32(), angle: r.f32() };
-  s.plank = { q: r.quat(), p: r.vec() };
+  s.m = mapById(s.map).read(r);
   s.wins = [];
   s.acks = [];
   s.fighters = [];

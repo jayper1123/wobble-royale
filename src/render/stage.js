@@ -39,6 +39,8 @@ export class Stage {
     this.look = new THREE.Vector3(1, 0, -0.3);
     this.distance = 27;
     this.shake = 0;
+    /** Framing for the map on screen; the arena supplies it. */
+    this.map = null;
   }
 
   setQuality(tier) {
@@ -101,17 +103,18 @@ export class Stage {
     const portrait = this.camera.aspect < 1;
     const tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
     const tanH = tanV * this.camera.aspect;
-    let x = 0.8;
-    let z = -0.3;
+    const m = this.map;
+    let x = m.cx;
+    let z = m.cz;
     let y = 0;
     let want = 24;
 
     if (mode === 'match' && focus.length) {
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (const p of focus) {
-        const px = THREE.MathUtils.clamp(p.x, -13, 17);
+        const px = THREE.MathUtils.clamp(p.x, m.x0, m.x1);
         // Anyone up high (crate, scaffold) reads as further back, so make room above them.
-        const pz = THREE.MathUtils.clamp(p.z - Math.max(0, p.y - 1) * 1.5, -11, 8);
+        const pz = THREE.MathUtils.clamp(p.z - Math.max(0, p.y - 1) * 1.5, m.z0, m.z1);
         x0 = Math.min(x0, px);
         x1 = Math.max(x1, px);
         z0 = Math.min(z0, pz);
@@ -119,17 +122,17 @@ export class Stage {
       }
       // Blend towards the arena centre so edges and hazards stay on screen.
       const keep = portrait ? 0.15 : 0.55;
-      x = THREE.MathUtils.lerp((x0 + x1) / 2, 0.8, keep);
-      z = THREE.MathUtils.lerp((z0 + z1) / 2, -0.3, keep) + (portrait ? 0 : 1);
+      x = THREE.MathUtils.lerp((x0 + x1) / 2, m.cx, keep);
+      z = THREE.MathUtils.lerp((z0 + z1) / 2, m.cz, keep) + (portrait ? 0 : 1);
       // Someone at the front edge must not end up hidden under the control bar.
       z = Math.max(z, z1 - 6.2);
-      const halfW = Math.max((x1 - x0) / 2 + 3, portrait ? 6.5 : 11);
+      const halfW = Math.max((x1 - x0) / 2 + 3, portrait ? 6.5 : m.halfW);
       const halfD = Math.max((z1 - z0) / 2 + 3, 6.5);
       want = Math.max(halfW / tanH, (halfD * 0.72) / tanV) + 2;
-      want = THREE.MathUtils.clamp(want, 20, portrait ? 46 : 31);
+      want = THREE.MathUtils.clamp(want, m.near ?? 20, portrait ? m.farPortrait : m.far);
     } else if (mode === 'menu') {
-      x = portrait ? 0 : -4.5 + Math.sin(time * 0.12) * 1.5;
-      want = portrait ? 44 : 27;
+      x = portrait ? 0 : m.menuX + Math.sin(time * 0.12) * 1.5;
+      want = portrait ? m.menuPortrait : m.menu;
       y = portrait ? -3 : 0;
     } else if (mode === 'closeup' && focus.length) {
       x = focus[0].x;

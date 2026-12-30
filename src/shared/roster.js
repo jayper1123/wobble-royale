@@ -26,3 +26,11 @@ export const LOCKED_SKINS = ['Snowboarder'];
 
 export const BOT_NAMES = ['Gary', 'Brenda', 'Dave', 'Noodle', 'Pat', 'Mo', 'Biscuit', 'Lou', 'Tina', 'Chuck'];
 export const DIFFICULTIES = ['easy', 'normal', 'hard'];
+
+/** `soon` maps are shown but can't be picked. Order matters: it goes over the wire. */
+export const MAPS = [
+  { id: 'rooftop', name: 'Construction Rooftop', blurb: 'Crane, cement and a long way down' },
+  { id: 'train', name: 'Moving Train', blurb: 'Wind, gaps and tunnels' },
+  { id: 'pirate', name: 'Pirate Ship', blurb: 'Tilting deck and sharks', soon: true },
+];
+export const isPlayableMap = (id) => MAPS.some((m) => m.id === id && !m.soon);

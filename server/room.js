@@ -3,7 +3,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { Match } from '../src/sim/match.js';
 import { emptyInput } from '../src/sim/input.js';
-import { COLORS, SKINS, SKIN_TONES, BOT_NAMES, DIFFICULTIES } from '../src/shared/roster.js';
+import { COLORS, SKINS, SKIN_TONES, BOT_NAMES, DIFFICULTIES, isPlayableMap } from '../src/shared/roster.js';
 import { cleanName, uniqueName, unpackInput, encodeSnapshot, SNAPSHOT_EVERY } from '../src/net/protocol.js';
 
 const SEATS = 4;
@@ -25,6 +25,7 @@ export class Room {
     this.hostPid = null;
     this.botFill = true;
     this.difficulty = 'normal';
+    this.map = 'rooftop';
     this.game = null;
     this.results = null;
     this.banned = new Set();
@@ -163,9 +164,10 @@ export class Room {
     this.#changed();
   }
 
-  options(pid, { botFill, difficulty }) {
+  options(pid, { botFill, difficulty, map }) {
     if (pid !== this.hostPid || this.game) return;
     if (typeof botFill === 'boolean') this.botFill = botFill;
+    if (isPlayableMap(map)) this.map = map;
     if (DIFFICULTIES.includes(difficulty)) this.difficulty = difficulty;
     this.#changed();
   }
@@ -214,7 +216,7 @@ export class Room {
     }
     for (const s of slots) Object.assign(s, { queue: [], input: emptyInput(), ack: 0, silent: 0, view: null });
 
-    const match = new Match({ players, seed: randomInt(1, 2 ** 30) });
+    const match = new Match({ players, map: this.map, seed: randomInt(1, 2 ** 30) });
     this.game = { match, slots, tick: 0, events: [] };
     this.matchId++;
     this.results = null;
@@ -231,6 +233,7 @@ export class Room {
     seat.socket.emit('start', {
       matchId: this.matchId,
       you: slot,
+      map: g.match.map,
       players: g.match.players.map(({ name, skin, color, hex, tone, bot }) => ({ name, skin, color, hex, tone, bot })),
       snap: encodeSnapshot(g.tick, g.match, g.slots.map((s) => s.ack)),
     });
@@ -343,6 +346,7 @@ export class Room {
       phase: this.game ? 'match' : 'lobby',
       botFill: this.botFill,
       difficulty: this.difficulty,
+      map: this.map,
       results: this.results,
       seats: this.seats.map((s) =>
         s ? { pid: s.pid, name: s.name, skin: s.skin, color: s.color, ready: s.ready, ping: s.ping, connected: !!s.socket } : null,

@@ -1,8 +1,8 @@
 // Per-fighter control and state machine. Every action reads from an input frame.
-// States: normal, stunned, ko, thrown, hang, climbup, ladder, ride, out. "Held" is heldBy !== null.
+// States: normal, stunned, ko, thrown, hang, climbup, ladder, ride, duck, out. "Held" is heldBy !== null.
 import * as C from './constants.js';
-import * as A from './arenaData.js';
-import { RAPIER, groups } from './sim.js';
+import RAPIER from '@dimforge/rapier3d-compat';
+import { groups } from './physics.js';
 
 const { DT } = C;
 const ALL = 0xffff;
@@ -29,7 +29,7 @@ function probeGround(sim, f) {
       const hit = sim.world.castRay(ray, C.HALF + 0.14, true, undefined, undefined, undefined, f.body);
       if (!hit) continue;
       if (f.holding && hit.collider.handle === heldObject(sim, f).collider.handle) continue;
-      hitKind = hit.collider.handle === sim.crate.collider.handle ? 'crate' : 'roof';
+      hitKind = sim.map.surfaceKind(sim, hit.collider);
       break;
     }
   }
@@ -123,6 +123,7 @@ function applyHit(sim, a, t, dx, dz, spec, butt) {
     // Fighting back against your grabber works you loose.
     a.escape += butt ? 1 : C.GRAB.escapePunch;
   } else if (t.holding) releaseHold(sim, t);
+  if (t.state === 'duck') t.state = 'normal';
 
   if (t.state === 'hang') {
     t.stamina -= butt ? 1 : 0.34;
@@ -325,7 +326,7 @@ function startHold(sim, f, target) {
     releaseHold(sim, o);
     o.escape = 0;
     o.punch = o.butt = o.emote = null;
-    if (o.state === 'stunned' || o.state === 'thrown') {
+    if (o.state === 'stunned' || o.state === 'thrown' || o.state === 'duck') {
       if (o.state === 'thrown') setTumble(o, false);
       o.state = 'normal';
     }
@@ -438,11 +439,8 @@ function breakFree(sim, f) {
 
 // ---------------------------------------------------------------- climbing
 
-export function currentLedges(sim) {
-  return A.STATIC_LEDGES.concat(A.crateLedges(sim.crate.x, sim.crate.z));
-}
-
-const ledgeById = (sim, id) => (id < A.STATIC_LEDGES.length ? A.STATIC_LEDGES[id] : A.crateLedges(sim.crate.x, sim.crate.z)[id - A.STATIC_LEDGES.length]);
+export const currentLedges = (sim) => sim.map.ledges(sim);
+const ledgeById = (sim, id) => sim.map.ledge(sim, id);
 
 function findLedge(sim, f, extra = 0) {
   const p = f.body.translation();
@@ -493,10 +491,10 @@ function startClimbUp(sim, f) {
   sim.emit('climbup', { id: f.id });
 }
 
-function nearbyLadder(f) {
+function nearbyLadder(sim, f) {
   const p = f.body.translation();
   const feet = p.y - C.HALF;
-  return A.LADDERS.find((l) => Math.hypot(p.x - (l.x + l.nx * 0.45), p.z - (l.z + l.nz * 0.45)) < 0.8 && feet < l.top - 0.4 && feet > -0.5);
+  return sim.map.ladders.find((l) => Math.hypot(p.x - (l.x + l.nx * 0.45), p.z - (l.z + l.nz * 0.45)) < 0.8 && feet < l.top - 0.4 && feet > -0.5);
 }
 
 function startLadder(sim, f, ladder) {
@@ -527,7 +525,7 @@ function tryClimb(sim, f, manualLedge) {
     startHang(sim, f, ledge, manualLedge);
     return true;
   }
-  const ladder = nearbyLadder(f);
+  const ladder = nearbyLadder(sim, f);
   if (ladder) {
     startLadder(sim, f, ladder);
     return true;
@@ -548,8 +546,8 @@ function updateHang(sim, f, input, pressed) {
   const tz = l.az + ez * f.hang.u + l.nz * (C.BODY.radius + 0.04);
   const ty = l.y - 0.72;
   const p = f.body.translation();
-  const cv = l.kind === 'crate' ? sim.crate : { vx: 0, vz: 0 };
-  f.body.setLinvel({ x: (tx - p.x) * 18 + cv.vx, y: (ty - p.y) * 18, z: (tz - p.z) * 18 + cv.vz }, true);
+  const cv = sim.map.ledgeVelocity(sim, l);
+  f.body.setLinvel({ x: (tx - p.x) * 18 + cv.x, y: (ty - p.y) * 18, z: (tz - p.z) * 18 + cv.z }, true);
   if (l.kind === 'crate') f.groundKind = 'crate';
   turnTowards(f, Math.atan2(-l.nx, -l.nz), 20);
 
@@ -640,9 +638,8 @@ function steer(sim, f, input, accel, decel, speed) {
     mx /= m;
     mz /= m;
   }
-  const onCrate = f.grounded && f.groundKind === 'crate';
-  const bx = onCrate ? sim.crate.vx : 0;
-  const bz = onCrate ? sim.crate.vz : 0;
+  // Everything is relative to what carries you: a swinging crate, or wind on a train roof.
+  const { x: bx, z: bz } = sim.map.drift(sim, f);
   const rx = v.x - bx;
   const rz = v.z - bz;
   const tx = mx * speed;
@@ -659,7 +656,7 @@ function updateNormal(sim, f, input, pressed) {
   const o = heldObject(sim, f);
   const isFighter = f.holding?.kind === 'fighter';
   let mul = 1;
-  if (o) mul = isFighter ? (o.state === 'ko' ? 0.76 : 0.66) : o.kind === 'barrel' ? 0.76 : 0.95;
+  if (o) mul = isFighter ? (o.state === 'ko' ? 0.76 : 0.66) : (o.def.walk ?? 0.95);
   if (f.butt) mul = 0;
 
   if (!f.butt) {
@@ -693,6 +690,15 @@ function updateNormal(sim, f, input, pressed) {
     return;
   }
 
+  // A tunnel is coming: Grab means get down and hold on to the floor.
+  if (input.grab && f.grounded && sim.map.mustDuck?.(sim)) {
+    f.state = 'duck';
+    f.t = 0;
+    f.punch = f.butt = f.emote = null;
+    sim.emit('duck', { id: f.id });
+    return;
+  }
+
   if (input.grab && f.grabLock <= 0 && f.stamina > C.STAMINA.minToGrab) {
     const v = f.body.linvel();
     // Jumping at an edge means you want the edge: catch it near the top of the
@@ -717,7 +723,7 @@ function updateNormal(sim, f, input, pressed) {
     if (found) {
       const l = found.ledge;
       const p = f.body.translation();
-      const lethal = A.supportAt(p.x, p.z, p.y, sim.crate) === null;
+      const lethal = sim.map.supportAt(sim, p.x, p.z, p.y) === null;
       const pushingAway = input.mx * l.nx + input.mz * l.nz > 0.5;
       if (l.y - (p.y - C.HALF) > 0.35 && (lethal || !pushingAway)) return startHang(sim, f, found, false);
     }
@@ -798,6 +804,15 @@ export function updateFighter(sim, f, input) {
         }
         break;
       }
+      case 'duck':
+        steer(sim, f, { mx: 0, mz: 0 }, 0, C.MOVE.decel, 0);
+        // Held tight: no wind, no lurch.
+        if (f.grounded) f.body.setLinvel({ x: 0, y: f.body.linvel().y, z: 0 }, true);
+        if (!input.grab || !sim.map.mustDuck(sim)) {
+          f.state = 'normal';
+          f.grabLock = 0.25; // still holding the button must not snatch something up
+        }
+        break;
       case 'hang':
         updateHang(sim, f, input, pressed);
         break;

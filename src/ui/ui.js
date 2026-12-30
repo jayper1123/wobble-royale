@@ -1,6 +1,6 @@
 // DOM screens and HUD. Knows nothing about physics or three.js.
 import { ICONS } from './icons.js';
-import { SKINS, LOCKED_SKINS, COLORS, DIFFICULTIES } from '../shared/roster.js';
+import { SKINS, LOCKED_SKINS, COLORS, DIFFICULTIES, MAPS } from '../shared/roster.js';
 
 const el = (html) => {
   const t = document.createElement('template');
@@ -22,7 +22,7 @@ const HOWTO = [
   ['headbutt', 'Headbutt', keys('H') + '. Huge hit, but it rattles you too.', 'Headbutt button'],
   ['climb', 'Climb', 'Grab a ledge, then push towards it or jump. ' + keys('E') + ' climbs ladders and people.', 'Grab a ledge, push up'],
   ['emote', 'Emote', keys('1') + keys('2') + keys('3') + keys('4'), 'Smiley button'],
-  ['win', 'Win', 'Be the last one standing. Knock everyone off, into the cement or down the shaft. First to 3 rounds.', 'Same'],
+  ['win', 'Win', 'Be the last one standing. Knock everyone off the roof or the train. First to 3 rounds.', 'Same'],
 ];
 
 export class UI {
@@ -120,6 +120,15 @@ export class UI {
     this.overlay = null;
   }
 
+  /** Map cards. `canPick` is false for guests, who see the host's choice. */
+  #mapPicker(selected, canPick) {
+    return `<div class="maps" role="group" aria-label="Map">${MAPS.map(
+      (m) => `<button class="map ${m.id === selected ? 'on' : ''}" data-act="map" data-value="${m.id}" aria-pressed="${m.id === selected}" ${m.soon || !canPick ? 'disabled' : ''}>
+        ${ICONS[`map_${m.id}`]}<b>${m.name}</b><small>${m.soon ? 'Coming soon' : m.blurb}</small>
+      </button>`,
+    ).join('')}</div>`;
+  }
+
   home(notice = '') {
     const letters = (word) => [...word].map((c, i) => `<b style="--i:${i}">${c}</b>`).join('');
     this.#set(
@@ -147,6 +156,7 @@ export class UI {
     const node = el(`<section class="skins">
       <div class="panel">
         <h2>${prematch ? 'Pick your wobbler' : 'Skins'}</h2>
+        ${prematch ? this.#mapPicker(MAPS.some((m) => m.id === s.map && !m.soon) ? s.map : 'rooftop', true) : ''}
         <div class="cards">
           ${SKINS.map((k) => `<button class="card ${k.id === picked ? 'on' : ''}" data-act="pickSkin" data-value="${k.id}" aria-pressed="${k.id === picked}">${k.name}</button>`).join('')}
         </div>
@@ -252,6 +262,7 @@ export class UI {
         <button class="chip" data-act="copyCode">Copy code</button>
         <button class="chip" data-act="copyLink">Copy link</button>
         ${navigator.share ? '<button class="chip" data-act="share">Share</button>' : ''}
+        <span class="on-map">${MAPS.find((m) => m.id === room.map)?.name ?? ''}</span>
       </div>
       <ol class="seats">${room.seats.map(seat).join('')}</ol>
       <div class="fill" role="group" aria-label="Fill empty seats with bots">
@@ -260,6 +271,8 @@ export class UI {
           .map((v) => `<button class="chip ${room.botFill === v ? 'on' : ''}" data-act="botFill" data-value="${v ? 'on' : 'off'}" aria-pressed="${room.botFill === v}" ${running || !host ? 'disabled' : ''}>${v ? 'On' : 'Off'}</button>`)
           .join('')}</div>
       </div>
+      <div class="map-head"><h3>Map</h3>${host ? '' : '<small>The host picks</small>'}</div>
+      ${this.#mapPicker(room.map, host && !running)}
       ${last}
       <p class="status" role="status">${esc(status)}</p>
       <div class="row actions">

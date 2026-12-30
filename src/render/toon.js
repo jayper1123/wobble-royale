@@ -62,3 +62,36 @@ export function canvasTexture(w, h, draw, { repeat } = {}) {
   }
   return t;
 }
+
+/** Box whose UVs are in world units, so textures tile evenly on any size. */
+export function worldBox(w, h, d, tile) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const uv = g.attributes.uv;
+  const sizes = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let face = 0; face < 6; face++)
+    for (let i = face * 4; i < face * 4 + 4; i++) uv.setXY(i, (uv.getX(i) * sizes[face][0]) / tile, (uv.getY(i) * sizes[face][1]) / tile);
+  return g;
+}
+
+/** Strut between two points. */
+export function strut(a, b, r, color) {
+  const d = new THREE.Vector3(...b).sub(new THREE.Vector3(...a));
+  const len = d.length();
+  const g = part(cyl(r, r, len, 6), color);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+  g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  return g;
+}
+
+/** Free a scenery group's buffers and textures. The shared materials stay. */
+export function disposeTree(root) {
+  root.traverse((o) => {
+    o.geometry?.dispose();
+    for (const m of [].concat(o.material ?? [])) {
+      if (m === vertexToon || m === outlineMaterial) continue;
+      m.map?.dispose();
+      m.dispose();
+    }
+    o.dispose?.(); // instanced meshes
+  });
+}

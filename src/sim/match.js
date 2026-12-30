@@ -6,7 +6,8 @@ import { createBot } from '../bots/bot.js';
 
 export class Match {
   /** players: [{ name, skin, color, bot, difficulty, assist }] */
-  constructor({ players, seed = 1 }) {
+  constructor({ players, seed = 1, map = 'rooftop' }) {
+    this.map = map;
     this.players = players;
     this.seed = seed;
     this.wins = players.map(() => 0);
@@ -21,7 +22,7 @@ export class Match {
   startRound() {
     this.sim?.free();
     const seed = this.seed + this.round * 7919 + this.attempt * 131;
-    this.sim = new Sim({ seed, count: this.players.length, assist: this.players.map((p) => p.assist ?? true) });
+    this.sim = new Sim({ seed, map: this.map, count: this.players.length, assist: this.players.map((p) => p.assist ?? true) });
     this.bots = this.players.map((p, i) => (p.bot ? createBot(i, p.difficulty, seed) : null));
     this.phase = 'intro';
     this.phaseTime = 0;
